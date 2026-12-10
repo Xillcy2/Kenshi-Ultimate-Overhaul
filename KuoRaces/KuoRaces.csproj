@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kuo Races: the race layer of Kenshi Ultimate Overhaul (plan MeitouClient Notes/kenshi-races/kuo-races-integration-plan.md). In Meitou's data
+       phase it applies the race patch kuo-races.json (written by kuo.py races, with write) when Kenshi Races' records are loaded, all or nothing.
+       KUO never compiles against Kenshi Races: it names Kenshi Races' documented record ids as data. Since KUO 3.1.0 only the KUO Kenshi Races
+       add-on calls it (its data phase and Initialize, through KUO's exported assemblies); KUO alone ships it unused. One build for the newest Meitou
+       (Directory.Build.props: 0.23.2, net11.0). Shipped in KUO beside KuoCode (its ProjectReference) as KuoRaces.dll. Gestures/ (R2, plan kuo-races-R2-plan.md): Kenshi Races' clips
+       played on idle people in town through the game's combat-move hook (kuo-gestures.json, written by kuo.py gestures). -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KuoRaces</AssemblyName>
+    <RootNamespace>KuoRaces</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Check\**" />
+    <InternalsVisibleTo Include="KuoRacesCheck" />
+  </ItemGroup>
+  <!-- The game supplies these at run time (Private false): never ship them. -->
+  <ItemGroup>
+    <Reference Include="MeitouClient" HintPath="$(GameDir)\MeitouClient.dll" Private="false" />
+    <Reference Include="Meitou.Simulation" HintPath="$(GameDir)\Meitou.Simulation.dll" Private="false" />
+    <Reference Include="Meitou.Data" HintPath="$(GameDir)\Meitou.Data.dll" Private="false" />
+    <Reference Include="Meitou.Core" HintPath="$(GameDir)\Meitou.Core.dll" Private="false" />
+  </ItemGroup>
+</Project>

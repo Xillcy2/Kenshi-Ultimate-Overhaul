@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kuo Living World: the MeitouClient code layer of Kenshi Ultimate Overhaul (roadmap Phase 9, C1 + C4). One build for the newest Meitou
+       (Directory.Build.props: 0.23.1, net11.0). Started by KuoCode (its ProjectReference), shipped beside it as KuoLivingWorld.dll. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KuoLivingWorld</AssemblyName>
+    <RootNamespace>KuoLivingWorld</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Check\**" />
+    <InternalsVisibleTo Include="KuoLivingWorldCheck" />
+  </ItemGroup>
+  <!-- KuoRaces: the war tells the gestures what happened (War.cs, KuoRaces.Gestures.GestureEvents; nothing listens without the KUO Kenshi Races add-on). -->
+  <ItemGroup>
+    <ProjectReference Include="..\KuoRaces\KuoRaces.csproj" />
+  </ItemGroup>
+  <!-- The game supplies these at run time (Private false): never ship them. -->
+  <ItemGroup>
+    <Reference Include="MeitouClient" HintPath="$(GameDir)\MeitouClient.dll" Private="false" />
+    <Reference Include="Meitou.Simulation" HintPath="$(GameDir)\Meitou.Simulation.dll" Private="false" />
+    <Reference Include="Meitou.Data" HintPath="$(GameDir)\Meitou.Data.dll" Private="false" />
+    <Reference Include="Meitou.Core" HintPath="$(GameDir)\Meitou.Core.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(GameDir)\0Harmony.dll" Private="false" />
+  </ItemGroup>
+</Project>

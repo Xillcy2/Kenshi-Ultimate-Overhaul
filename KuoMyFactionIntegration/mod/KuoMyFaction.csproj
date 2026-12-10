@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>KuoMyFaction</AssemblyName>
+    <RootNamespace>KuoMyFaction</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    
+    
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>CS1701;CS1702;CS8981</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/*.cs" />
+    <Reference Include="$(MeitouDir)/MeitouClient.dll;$(MeitouDir)/Meitou.Simulation.dll;$(MeitouDir)/Meitou.Data.dll;$(MeitouDir)/Meitou.Core.dll;$(MeitouDir)/0Harmony.dll"><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kuo Lookalikes: the MeitouClient half of Kenshi Ultimate Overhaul's death rule A (Phase 6b). One build for the newest Meitou
+       (Directory.Build.props: 0.23.1, net11.0). Started by KuoCode (its ProjectReference), shipped beside it as KuoLookalikes.dll. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KuoLookalikes</AssemblyName>
+    <RootNamespace>KuoLookalikes</RootNamespace>
+  </PropertyGroup>
+  <!-- (3.9.0) KUO's offline check program reads the beating rule's internals (KuoLivingWorld/Check/BeatenRun.cs) -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="KuoLivingWorldCheck" />
+  </ItemGroup>
+  <!-- The game supplies these at run time (Private false): never ship them. -->
+  <ItemGroup>
+    <Reference Include="MeitouClient" HintPath="$(GameDir)\MeitouClient.dll" Private="false" />
+    <Reference Include="Meitou.Simulation" HintPath="$(GameDir)\Meitou.Simulation.dll" Private="false" />
+    <Reference Include="Meitou.Data" HintPath="$(GameDir)\Meitou.Data.dll" Private="false" />
+    <Reference Include="Meitou.Core" HintPath="$(GameDir)\Meitou.Core.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(GameDir)\0Harmony.dll" Private="false" />
+  </ItemGroup>
+</Project>

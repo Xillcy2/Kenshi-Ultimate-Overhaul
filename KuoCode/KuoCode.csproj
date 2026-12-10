@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Kuo Code: the ONE MeitouClient code mod of Kenshi Ultimate Overhaul. Its entry KuoCode.KuoMod starts the parts KuoLookalikes and KuoLivingWorld,
+       referenced directly (one build for the newest Meitou: Directory.Build.props, 0.23.2, net11.0). KuoRaces ships here too but only the KUO Kenshi Races
+       add-on (MeitouMods/KuoKenshiRaces) runs it (3.1.0). assemble.py copies the four DLLs to the overhaul's source/codemod/ and writes meitou.json. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>KuoCode</AssemblyName>
+    <RootNamespace>KuoCode</RootNamespace>
+  </PropertyGroup>
+  <!-- (KUO Standalone) Standalone/ is KUO Standalone's own entry mod (KuoStandalone.csproj): never part of this DLL. -->
+  <ItemGroup>
+    <Compile Remove="Standalone/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\KuoLookalikes\KuoLookalikes.csproj" />
+    <ProjectReference Include="..\KuoLivingWorld\KuoLivingWorld.csproj" />
+    <ProjectReference Include="..\KuoRaces\KuoRaces.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\KuoMyFactionIntegration\mod\KuoMyFaction.csproj" />
+  </ItemGroup>
+  <!-- The game supplies these at run time (Private false): never ship them. -->
+  <ItemGroup>
+    <Reference Include="MeitouClient" HintPath="$(GameDir)\MeitouClient.dll" Private="false" />
+    <Reference Include="Meitou.Simulation" HintPath="$(GameDir)\Meitou.Simulation.dll" Private="false" />
+    <Reference Include="Meitou.Data" HintPath="$(GameDir)\Meitou.Data.dll" Private="false" />
+    <Reference Include="Meitou.Core" HintPath="$(GameDir)\Meitou.Core.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(GameDir)\0Harmony.dll" Private="false" />
+  </ItemGroup>
+</Project>

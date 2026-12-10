@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    The game every project here builds against: the newest installed Meitou, 0.27.0 (.NET 11: build with MeitouMods/_sdk/dotnet11/dotnet.exe).
+    Newest Meitou only (owner rule 2026-11-25): one build, no Classic/Modern layouts. -p:GameDir=<folder holding MeitouClient.dll> or
+    MEITOU_GAME_DIR picks another game folder.
+  -->
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == '' and '$(MEITOU_GAME_DIR)' != ''">$(MEITOU_GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">$(LOCALAPPDATA)\Meitou\versions\0.27.0</GameDir>
+    <!-- Nothing under a bin, obj or dist folder belongs to a project: a check's bin holds COPIES of game DLLs, and MSBuild would otherwise offer them as
+         references ahead of GameDir (a build after a game update then compiles against the old game). -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;**/dist/**</DefaultItemExcludes>
+    <AssemblySearchPath_UseCandidateAssemblyFiles>false</AssemblySearchPath_UseCandidateAssemblyFiles>
+  </PropertyGroup>
+
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameDir)\MeitouClient.dll')"
+           Text="No Meitou game at '$(GameDir)'. Build with -p:GameDir=&lt;folder holding MeitouClient.dll&gt; or set MEITOU_GAME_DIR." />
+    <Message Importance="high" Text="$(MSBuildProjectName): building against $(GameDir)" />
+  </Target>
+</Project>
