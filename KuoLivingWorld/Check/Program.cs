@@ -30,6 +30,7 @@ static class Program
             "hud" => Hud.Run(),
             "ui" => UiFrame.Run(),
             "settings" => SettingsCheck.Run(),
+            "research" => ResearchRun.Run(args.Skip(1).ToArray()),
             "datacheck" => DataCheckRun.Run(),
             "fates" => FateCheckRun.Run(),
             "import" => ImportRules.Run(),

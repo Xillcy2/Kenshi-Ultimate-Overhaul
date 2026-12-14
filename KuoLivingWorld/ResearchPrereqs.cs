@@ -30,7 +30,9 @@ namespace KuoLivingWorld;
 /// </summary>
 static class ResearchPrereqs
 {
-    static readonly MethodInfo? Available = AccessTools.Method(typeof(ProductionSystem), "Available", [typeof(World), typeof(ResearchData)]);
+    /// <summary>Public <c>ProductionSystem.Available(ResearchState, ResearchData)</c>: since Meitou 0.28 (a research state per player faction) the
+    /// research list, its rows and the queue ask this one; <c>Available(World, ResearchData)</c> only forwards to it.</summary>
+    static readonly MethodInfo? Available = AccessTools.Method(typeof(ProductionSystem), "Available", [typeof(ResearchState), typeof(ResearchData)]);
     static readonly MethodInfo? Step = AccessTools.Method(typeof(ProductionSystem), "ResearchStep");
     static readonly MethodInfo? Move = AccessTools.Method(typeof(ResearchState), "Move", [typeof(int), typeof(int)]);
     static readonly MethodInfo? Dequeue = AccessTools.Method(typeof(ResearchState), "Dequeue", [typeof(string)]);
@@ -51,7 +53,7 @@ static class ResearchPrereqs
     internal static List<string> Missing()
     {
         var gone = new List<string>();
-        if (Available is null || Available.ReturnType != typeof(bool)) gone.Add("ProductionSystem.Available(World, ResearchData)");
+        if (Available is null || Available.ReturnType != typeof(bool)) gone.Add("ProductionSystem.Available(ResearchState, ResearchData)");
         if (Step is null || Step.ReturnType != typeof(bool) || Step.GetParameters() is not [{ ParameterType: var w }, ..] || w != typeof(World))
             gone.Add("ProductionSystem.ResearchStep(World, ...)");
         if (Move is null) gone.Add("ResearchState.Move(int, int)");
@@ -112,12 +114,12 @@ static class ResearchPrereqs
     }
 
     /// <summary>The engine said "available": also every requirement finished or already queued (a new entry goes at the end of the queue).</summary>
-    static void AvailablePostfix(World world, ResearchData r, ref bool __result)
+    static void AvailablePostfix(ResearchState state, ResearchData r, ref bool __result)
     {
         if (!__result || !On) return;
         try
         {
-            if (Unmet(Db!, world.Research, r, int.MaxValue).Count > 0) __result = false;
+            if (Unmet(Db!, state, r, int.MaxValue).Count > 0) __result = false;
         }
         catch (Exception e)
         {

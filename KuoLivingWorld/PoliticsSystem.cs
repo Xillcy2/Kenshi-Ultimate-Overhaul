@@ -694,17 +694,35 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
     {
         if (world.Start.Kind != WorldStartKind.Import) return;
         game.Use(world);
+        Options.Take();
+        if (!Options.Snapshot.CareerOn || !Options.Snapshot.CareerImport)
+        {
+            KuoLivingWorldMod.Context?.Log("import: the career starts afresh (setting)");
+            return;
+        }
         string note;
+        string? warning = null;
         try
         {
             byte[]? entry = SidecarEntry(world.Start.SaveFolder, KuoLivingWorldMod.Context?.Id, out string where);
-            note = entry is null ? $"import: {where}: the career starts afresh" : ImportCareer(game, entry);
+            if (entry is null)
+            {
+                note = $"import: {where}: the career starts afresh";
+                warning = $"Career could not be restored: {where}.";
+            }
+            else
+            {
+                note = ImportCareer(game, entry);
+                if (importNews is null) warning = "Career could not be restored: the source save has no readable KUO career.";
+            }
         }
         catch (Exception e)
         {
-            note = $"import: the imported save's career could not be read ({e.GetType().Name}: {e.Message}): the career starts afresh";
+            note = $"import: the imported save's career could not be read ({e.GetType().Name}: {e.Message})";
+            warning = "Career could not be restored: KUO could not read the source save's career.";
         }
         KuoLivingWorldMod.Context?.Log(note);
+        if (importNews is null && warning is not null) importNews = [warning];
         if (importNews is [var first, ..]) world.Post(first);
     }
 
@@ -712,9 +730,8 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
     /// (3.5.0) Takes over the career in a sidecar entry of this system (<paramref name="entry"/>, as <see cref="Write"/> wrote it): read into a
     /// chronicle, wars and career of its own, of which only the career is kept. Sets the news for the first hour; returns the log line.
     /// </summary>
-    internal string ImportCareer(IWar g, byte[] entry)
+    string ImportCareer(IWar g, byte[] entry)
     {
-        Options.Take();
         string note = TakeCareer(facts, siteRecords, Career, g, entry, Options.Snapshot, out var lines);
         if (lines.Count > 0)
         {

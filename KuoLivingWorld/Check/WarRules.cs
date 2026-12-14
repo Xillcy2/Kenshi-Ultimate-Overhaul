@@ -620,7 +620,7 @@ static class WarRulesCheck
     static void StrengthChecks()
     {
         // 12. Strength decides how a nation fights (the player's report: the Flotsam cannot take the Holy Nation's towns, but can harass them).
-        var m = Strength();
+        var m = Strength(new Options { NeutralStaging = true });
         m.G.ForceRoll = 0.1;
         Days(m, 3);
         Check(!m.G.Camps.Any(cp => cp.Faction == "SF" && cp.Target == 1), "a guerrilla (strength ratio 0.05) neither storms nor raids the strong realm's town: no army of the small realm goes to Bigwall");
@@ -639,12 +639,18 @@ static class WarRulesCheck
         Check(lines.Any(l => l.StartsWith("Skirmishes:", StringComparison.Ordinal)), "and the skirmishes");
 
         // 13. Neutral ground serves only a nation that is not hostile to its people.
-        var h = Strength();
+        var h = Strength(new Options { NeutralStaging = true });
         h.G.Hostility.Add(("SF", "TF"));
         h.G.ForceRoll = 0.1;
         Days(h, 3);
         Check(!Skirmish(h.C, "Bigwall"), "a nation hostile to the neutral power cannot gather there: Bigwall's roads are out of its reach");
-        var none = Strength(neutral: false);
+        var stagingOff = Strength();
+        stagingOff.G.ForceRoll = 0.1;
+        Days(stagingOff, 3);
+        Check(!Skirmish(stagingOff.C, "Bigwall") && stagingOff.G.Camps.All(cp => cp.Target != 3)
+              && stagingOff.W.Lines(stagingOff.G).Any(l => l.Contains("keep their staging out", StringComparison.Ordinal)),
+            "by default armies cannot extend their reach from existing neutral towns, and those towns remain neutral");
+        var none = Strength(new Options { NeutralStaging = true }, neutral: false);
         none.G.ForceRoll = 0.1;
         Days(none, 3);
         Check(!Skirmish(none.C, "Bigwall"), "without neutral ground Bigwall is out of reach too");

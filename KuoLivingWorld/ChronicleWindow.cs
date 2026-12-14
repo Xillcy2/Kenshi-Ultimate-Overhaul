@@ -102,23 +102,23 @@ sealed class ChronicleView(UiRegistration r)
         var inset = new UiInsets(HudLayout.Inset * s, 0, HudLayout.Inset * s, 0);
         UiStyle style = role switch
         {
-            "window" => new() { Background = WindowBg },
-            "header" => new() { Background = HeaderBg },
+            "window" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Plate, Background = WindowBg },
+            "header" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Header, Background = HeaderBg },
             "line" => new() { Background = Line },
-            "title" => new() { Text = Ink, TextScale = 1.3f * s, TextPadding = pad },
+            "title" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Title, Text = Ink, TextScale = 1.3f * s, TextPadding = pad },
             "text" => new() { Text = colour ?? Ink, TextScale = 0.88f * s, TextPadding = pad },
             "muted" => new() { Text = Muted, TextScale = 0.82f * s, TextPadding = pad },
             "section" => new() { Text = Accent, TextScale = 1.0f * s, TextPadding = pad },
-            "button" => new() { Background = ButtonBg, Hover = ButtonHover, Active = ButtonDown, Text = Ink, TextScale = 0.9f * s, TextAlign = "Center VCenter" },
-            "tabOn" => new() { Background = TabOn, Hover = TabOnHover, Active = ButtonDown, Text = Ink, TextScale = 0.9f * s, TextAlign = "Center VCenter" },
+            "button" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Button, Background = ButtonBg, Hover = ButtonHover, Active = ButtonDown, Text = Ink, TextScale = 0.9f * s, TextAlign = "Center VCenter" },
+            "tabOn" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Selected, Background = TabOn, Hover = TabOnHover, Active = ButtonDown, Text = Ink, TextScale = 0.9f * s, TextAlign = "Center VCenter" },
             // the chronicle box
-            "box" => new() { Background = WindowBg with { W = 0.88f } },
-            "hudhead" => new() { Text = Ink, TextScale = HudLayout.HeadScale * s, TextPadding = inset },
+            "box" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Plate, Background = WindowBg with { W = 0.88f } },
+            "hudhead" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Title, Text = Ink, TextScale = HudLayout.HeadScale * s, TextPadding = inset },
             "hudtext" => new() { Text = colour ?? Ink, TextScale = HudLayout.TextScale * s, TextPadding = inset },
             "hudmuted" => new() { Text = Muted, TextScale = HudLayout.TextScale * s, TextPadding = inset },
             "hudsection" => new() { Text = Accent, TextScale = HudLayout.TextScale * s, TextPadding = inset },
-            "hudbutton" => new() { Background = ButtonBg, Hover = ButtonHover, Active = ButtonDown, Text = Ink, TextScale = HudLayout.TextScale * s, TextAlign = "Center VCenter" },
-            "hudtabOn" => new() { Background = TabOn, Hover = TabOnHover, Active = ButtonDown, Text = Ink, TextScale = HudLayout.TextScale * s, TextAlign = "Center VCenter" },
+            "hudbutton" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Button, Background = ButtonBg, Hover = ButtonHover, Active = ButtonDown, Text = Ink, TextScale = HudLayout.TextScale * s, TextAlign = "Center VCenter" },
+            "hudtabOn" => new() { Skin = ModWindowStyling.MeitouWindowTheme.Selected, Background = TabOn, Hover = TabOnHover, Active = ButtonDown, Text = Ink, TextScale = HudLayout.TextScale * s, TextAlign = "Center VCenter" },
             _ => new(),
         };
         key = r.RegisterStyle(name, style);

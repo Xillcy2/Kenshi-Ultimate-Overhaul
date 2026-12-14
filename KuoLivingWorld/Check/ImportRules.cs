@@ -128,6 +128,13 @@ static class ImportRules
         b.K.Earn(b.G, "N1", 10, "for the check");
         Check(b.K.Merit["N1"] == before + 10, "  new merit adds to the merit brought");
 
+        var secondImport = Make();
+        secondImport.G.Set("CE", 0);
+        PoliticsSystem.TakeCareer(F, Sites, secondImport.K, secondImport.G, Entry(b), secondImport.O, out _);
+        Check(secondImport.K.Served == "N1" && SameMerit(secondImport.K, b.K)
+              && secondImport.K.RankIn("N1") == b.K.RankIn("N1") && secondImport.K.Paid == b.K.Paid,
+            "saving after an import and importing again keeps the updated merit, rank and pay");
+
         // 4. The relations came with the import (the faction rank is still 3): it is not raised again.
         var c = Make();
         c.G.Set("CE", 0);

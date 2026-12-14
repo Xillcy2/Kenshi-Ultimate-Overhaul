@@ -19,6 +19,7 @@ public sealed class KuoLivingWorldMod : IMod
 
     public void Initialize(ModContext c)
     {
+        ModWindowStyling.MeitouWindowTheme.Install(c, extensionId: "KuoLivingWorld");
         Context = c;
         string? own = Directory.EnumerateFiles(c.Folder, "*.mod").Select(Path.GetFileName).FirstOrDefault();
         string path = Path.Combine(c.Folder, FactsFile);

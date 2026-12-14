@@ -159,6 +159,16 @@ static class FieldOrderRules
             "nobody at the muster town when the army leaves: missed (-10 merit), and the news counts it");
         Check(miss.W.Assaults.Count(a => a.Nation == "big" && a.Town == "S1") == 1, "the army marches anyway");
 
+        var cancelled = Make();
+        ToSummons(cancelled);
+        cancelled.G.Party[0] = cancelled.G.Party[0] with { X = 40000 };
+        cancelled.G.StartFails = "NoHome";
+        int cancelledMerit = MeritOf(cancelled, "big");
+        Pass(cancelled, 8);
+        Check(cancelled.W.MustersNow.Count == 0 && cancelled.W.Assaults.All(a => a.Nation != "big")
+              && cancelled.W.MustersMissed == 0 && cancelled.W.MusterFailures == 0 && MeritOf(cancelled, "big") == cancelledMerit,
+            $"an army that cannot start its march dismisses the summons without a merit penalty or disciplinary strike ({cancelled.W.MustersNow.Count} pending, {cancelled.W.MustersMissed} misses, {cancelled.W.MusterFailures} strikes, merit {cancelledMerit} -> {MeritOf(cancelled, "big")})");
+
         // 3. Short: a Sergeant must bring 2; one is there (-5). A knocked-out one does not count.
         var shortR = Make();
         shortR.K.Earn(shortR.G, "big", 100, "for the checks");

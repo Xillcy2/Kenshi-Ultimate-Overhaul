@@ -187,10 +187,8 @@ sealed partial class Warfare
         string place = chronicle.Town(at)?.Name ?? mu.At;
         if (mu.Staging.Length > 0)
         {
-            var h = chronicle.HoldingNow(g, at);
-            if (h.Condition == "ruined" || h.Faction is not { } nf || facts.NeutralOf(nf) is null
-                || (facts.NationsByKey.TryGetValue(mu.Nation, out var n) && n.Factions.Any(f => g.Hostile(f, nf))))
-                return $"{place} no longer lets their army gather there";
+            if (!options().NeutralStaging) return "neutral staging is off";
+            if (!CanUseNeutralTown(g, mu.Nation, at)) return $"{place} no longer lets their army gather there";
         }
         else if (HolderNation(g, at) != mu.Nation) return $"they no longer hold {place}";
         return null;
@@ -238,7 +236,6 @@ sealed partial class Warfare
         musters.Remove(mu);
         int site = chronicle.SiteOf(mu.Town), at = chronicle.SiteOf(mu.At);
         string place = chronicle.Town(at)?.Name ?? mu.At, target = chronicle.Town(site)?.Name ?? mu.Town;
-        Judge(g, mu, at, place);
         int staging = mu.Staging.Length > 0 ? chronicle.SiteOf(mu.Staging) : -1;
         if (Launch(g, mu.Nation, mu.Enemy, site, mu.Faction, mu.Retake, chronicle.Day, mu.Kind, mu.Forces, staging, called: mu.Called, inForce: mu.InForce) is { } fail)
         {
@@ -247,6 +244,7 @@ sealed partial class Warfare
             chronicle.Tell(NewsKind.Career, $"{NationName(mu.Nation)} cannot march from {place} on {target}: {fail}.", at);
             return;
         }
+        Judge(g, mu, at, place);
         if (assaults.LastOrDefault(a => a.Nation == mu.Nation && a.Town == mu.Town && a.Kind == mu.Kind) is { } op)
         {
             int moved = g.FormUp(op.Faction, op.Id, at);

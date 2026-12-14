@@ -54,6 +54,9 @@ sealed class Options
     [Setting("Skirmishes", Hint = "Raids on towns, ambushes of patrols and caravans, and battles in the field between nations at war. Off: sieges only.")]
     public bool Skirmishes { get; set; } = true;
 
+    [Setting("Armies can use neutral towns", Hint = "Lets armies gather and extend their reach from neutral towns that are friendly or indifferent to them. Off: armies use their own territory, and pending musters at neutral towns are dismissed without a merit penalty.")]
+    public bool NeutralStaging { get; set; }
+
     [Setting("How often skirmishes happen", Hint = "Times the overhaul's chance per day of ambushes and field battles.", Min = 0.25f, Max = 4f, Step = 0.25f)]
     public float SkirmishIntensity { get; set; } = 1f;
 

@@ -420,14 +420,12 @@ sealed partial class Warfare
                     && (OwnNation(former.Town) == nation || (led && ConquestsOf(former.Town).Any(c => c.Again && c.Nation == nation))))
                     list.Add((XZ(g.SitePosition(s)), -1));
         }
-        if (list.Count == 0 || facts.File.Neutrals.Count == 0 || !facts.NationsByKey.TryGetValue(nation, out var n)) return list;
+        if (!options().NeutralStaging || list.Count == 0 || facts.File.Neutrals.Count == 0) return list;
         int own = list.Count;
         float range2 = (float)(S.StagingRange * S.StagingRange);
         foreach (int s in chronicle.Tracked)
         {
-            var h = chronicle.HoldingNow(g, s);
-            if (h.Condition == "ruined" || h.Faction is not { } nf || facts.NeutralOf(nf) is null) continue;
-            if (n.Factions.Any(f => g.Hostile(f, nf))) continue;
+            if (!CanUseNeutralTown(g, nation, s)) continue;
             var at = XZ(g.SitePosition(s));
             for (int i = 0; i < own; i++)
             {
@@ -437,6 +435,13 @@ sealed partial class Warfare
             }
         }
         return list;
+    }
+
+    bool CanUseNeutralTown(IWar g, string nation, int site)
+    {
+        var holding = chronicle.HoldingNow(g, site);
+        return holding.Condition != "ruined" && holding.Faction is { } host && facts.NeutralOf(host) is not null
+            && facts.NationsByKey.TryGetValue(nation, out var n) && n.Factions.All(f => !g.Hostile(f, host));
     }
 
     /// <summary>The nearest place a nation strikes a point from: squared distance and the staging town (-1: one of its own). Own towns win ties.</summary>
@@ -1361,7 +1366,8 @@ sealed partial class Warfare
             }
             if (towns.Count == 0) continue;
             string names = towns.Count <= 4 ? string.Join(", ", towns) : $"{string.Join(", ", towns.Take(4))} and {towns.Count - 4} more";
-            list.Add($"Neutral ground: {names} ({nf.Name}): no one attacks them; armies of any side not at odds with them gather there.");
+            string use = o.NeutralStaging ? "Armies on peaceful terms with the owners can gather there." : "KUO armies keep their staging out of these towns.";
+            list.Add($"Neutral ground: {names} ({nf.Name}). {use}");
         }
         return list;
     }

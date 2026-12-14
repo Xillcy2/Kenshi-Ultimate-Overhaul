@@ -8,7 +8,8 @@ namespace KuoLivingWorld;
 
 static class RecruiterLabels
 {
-    static FieldInfo? owner, session, where, width, height;
+    static FieldInfo? owner, where, width, height;
+    static PropertyInfo? session;
     static MethodInfo? project;
     static PropertyInfo? hidden, editing;
 
@@ -22,7 +23,8 @@ static class RecruiterLabels
             owner = method is null ? null : AccessTools.GetDeclaredFields(tags!).FirstOrDefault(f => f.FieldType == ui);
             if (owner is null) method = AccessTools.Method(ui, "AddNameTags");
             var fields = AccessTools.GetDeclaredFields(ui);
-            session = fields.FirstOrDefault(f => f.FieldType == typeof(WorldSession));
+            // Meitou 0.28: the interface's session is the internal property Session of type ClientSession (a local game's WorldSession).
+            session = AccessTools.Property(ui, "Session") is { } s && s.PropertyType == typeof(ClientSession) ? s : null;
             where = fields.FirstOrDefault(f => f.FieldType == typeof(Func<CharacterSnapshot, Vector3>));
             width = AccessTools.Field(ui, "Width");
             height = AccessTools.Field(ui, "Height");
@@ -53,7 +55,7 @@ static class RecruiterLabels
         try
         {
             object ui = owner?.GetValue(__instance) ?? __instance;
-            if (editing?.GetValue(ui) is true || session?.GetValue(ui) is not WorldSession world ||
+            if (editing?.GetValue(ui) is true || session?.GetValue(ui) is not ClientSession world ||
                 where?.GetValue(ui) is not Func<CharacterSnapshot, Vector3> position ||
                 width?.GetValue(ui) is not int w || height?.GetValue(ui) is not int h) return;
             var isHidden = hidden?.GetValue(ui) as Func<CharacterId, bool>;
