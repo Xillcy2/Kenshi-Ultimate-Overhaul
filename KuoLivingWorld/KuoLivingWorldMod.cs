@@ -17,6 +17,8 @@ public sealed class KuoLivingWorldMod : IMod
     /// the KUO Kenshi Races add-on's data phase applies it). Off: the peoples' heads, homes and clocks are left out of the facts.</summary>
     public static bool KenshiRacesOn { get; set; }
 
+    public static bool EditionHasPlayerFaction { get => Options.EditionHasPlayerFaction; set => Options.EditionHasPlayerFaction = value; }
+
     public void Initialize(ModContext c)
     {
         ModWindowStyling.MeitouWindowTheme.Install(c, extensionId: "KuoLivingWorld");

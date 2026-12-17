@@ -51,6 +51,10 @@ sealed record FactsFile
     // war.toml has them, KUO Standalone's does not
     public MusterRules? Muster { get; init; }
     public SortieRules? Sortie { get; init; }
+    // (3.11.0, a Discord thread of 2026-12-16: "once you're allies, all they really do is stop charging you taxes", "the major cities feel peaceful";
+    // still format 5: optional, absent = the numbers below) what an ally of the player does for them, and the fighting near cities
+    public AlliesRules Allies { get; init; } = new();
+    public CitiesRules Cities { get; init; } = new();
 
     internal const string ExpectedFormat = "kuo-world/5";
 
@@ -422,6 +426,39 @@ sealed record AidRules
     public double DrawnShare { get; init; } = 0.25;
     public double DrawnHours { get; init; } = 12;
     public double StrikeOdds { get; init; } = 0.3;
+}
+
+/// <summary>(3.11.0, still format 5: optional) The design's [allies] numbers: what a faction allied with the player does for them. A faction is the
+/// player's ally while its relation to the player is at least <see cref="Relation"/> (the game's own ally threshold). Relief: when a nation's siege
+/// or raid comes to a town of the player's own power, or to the town the player's people stand in, up to <see cref="Columns"/> allied nations
+/// (nearest first) that are at war with or hostile to the attacker, friendly enough to the town's holder, with a town of their own within
+/// <see cref="Reach"/> and nothing else under way, send a relief column (<see cref="ArmyShare"/> of their army), each with the chance of its
+/// relation / 100 (half at the threshold, sure at 100). Seen, the column fights; unseen, its men standing add to the town's defence. Trade: a shop
+/// whose people are the player's ally sells to the player for <see cref="BuyDiscount"/> less at the threshold, up to <see cref="BuyDiscountMax"/>
+/// at relation 100, and pays <see cref="SellBonus"/> up to <see cref="SellBonusMax"/> more.</summary>
+sealed record AlliesRules
+{
+    public double Relation { get; init; } = 50;
+    public double Reach { get; init; } = 60000;
+    public int Columns { get; init; } = 1;
+    public double ArmyShare { get; init; } = 0.5;
+    public double BuyDiscount { get; init; } = 0.1;
+    public double BuyDiscountMax { get; init; } = 0.2;
+    public double SellBonus { get; init; } = 0.1;
+    public double SellBonusMax { get; init; } = 0.2;
+}
+
+/// <summary>(3.11.0, still format 5: optional) The design's [cities] numbers: fighting near the cities. A raid on a city or capital falls on its
+/// outskirts (farms, gates, the roads in): it meets <see cref="OutskirtsDefence"/> of the town's garrison without the walls, where a raid on another
+/// town meets the skirmish rules' raid_defence of it with them; and raiders pick a city as if it were <see cref="Pull"/> times nearer. Once a day,
+/// a city the player's people stand in draws, with the chance <see cref="PlayerChance"/> (times "How often skirmishes happen"), a raid of the
+/// nearest nation at war with its holder that has nothing under way, its town within reach, at odds of at least <see cref="PlayerMinOdds"/>.</summary>
+sealed record CitiesRules
+{
+    public double OutskirtsDefence { get; init; } = 0.35;
+    public double Pull { get; init; } = 1.5;
+    public double PlayerChance { get; init; } = 0.35;
+    public double PlayerMinOdds { get; init; } = 0.15;
 }
 
 /// <summary>(3.9.0) Nations of a common cause (the design's [[common_cause]]): they call on each other for aid against a shared enemy.</summary>

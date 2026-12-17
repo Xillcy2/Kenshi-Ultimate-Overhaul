@@ -295,14 +295,15 @@ static class FieldOrderRules
         {
             typeof(Warfare).GetMethod("MusterWrite", Own)!.Invoke(sv.W, [bw]);
             typeof(Warfare).GetMethod("SortieWrite", Own)!.Invoke(sv.W, [bw]);
+            typeof(Warfare).GetMethod("MusterCauseWrite", Own)!.Invoke(sv.W, [bw]);     // (3.10.5) version 8
         }
         byte[] v6 = full.ToArray()[..(int)(full.Length - tail.Length)];
         BitConverter.GetBytes(6).CopyTo(v6, 0);
         var bare = Make(noMuster: true, noSortie: true);
         var bareBlock = new MemoryStream();
         using (var bw = new BinaryWriter(bareBlock, System.Text.Encoding.UTF8, leaveOpen: true)) bare.W.Write(bw);
-        Check(BitConverter.ToInt32(full.ToArray(), 0) == 7 && BitConverter.ToInt32(bareBlock.ToArray(), 0) == 6,
-            "with musters or ambushes in the facts the wars block is version 7; without (KUO Standalone's facts), version 6 as before");
+        Check(BitConverter.ToInt32(full.ToArray(), 0) == 8 && BitConverter.ToInt32(bareBlock.ToArray(), 0) == 6,
+            "with musters or ambushes in the facts the wars block is version 8 (3.10.5); without (KUO Standalone's facts), version 6 as before");
         var older = Make();
         string? note = older.W.Read(new BinaryReader(new MemoryStream(v6)));
         Check(note is null && older.W.MustersNow.Count == 0 && older.W.MustersAnswered == 0 && older.W.SortieNow is null,

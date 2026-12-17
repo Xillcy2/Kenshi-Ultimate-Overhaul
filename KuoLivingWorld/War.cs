@@ -99,7 +99,7 @@ readonly record struct PlayerBlow(ulong Key, string Faction, bool Dead, string M
 readonly record struct PartyMember(ulong Key, float X, float Z, byte SlaveState, string? Faction, bool Carried, bool Down = false);
 
 /// <summary>What an operation of the war layer is: a siege (the town changes hands if it wins) or a raid (it plunders and leaves).</summary>
-enum OpKind : byte { Siege = 0, Raid = 1, Support = 2 }
+enum OpKind : byte { Siege = 0, Raid = 1, Support = 2, Relief = 3 }   // (3.11.0) Relief: an ally of the player comes to a town's aid (Allies.cs)
 
 /// <summary>How a nation fights one enemy (war by strength): storms towns, raids, or lies in ambush.</summary>
 enum Posture : byte { Offensive = 0, Raiding = 1, Guerrilla = 2 }
@@ -155,7 +155,7 @@ sealed class Assault
 /// </summary>
 sealed partial class Warfare
 {
-    internal const int SaveVersion = 7;
+    internal const int SaveVersion = 8;
     readonly Facts facts;
     readonly Chronicle chronicle;
     readonly Func<Options> options;
@@ -519,6 +519,7 @@ sealed partial class Warfare
         }
         foreach (var n in facts.File.Nations.Select(n => n.Key).Order(StringComparer.Ordinal))
             if (!Busy(n) && day >= nextAssaultDay.GetValueOrDefault(n)) TryAssault(g, n, day, o);
+        RaidsDrawnToPlayer(g, day, o);     // (3.11.0) a city the player stands in draws raids
         if (o.Skirmishes) LayAmbushes(g, day, o);
     }
 
@@ -694,9 +695,10 @@ sealed partial class Warfare
             if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy) continue;
             var (d, staging) = Nearest(origins, XZ(g.SitePosition(s)));
             if (d > reach2) continue;
-            if (Odds(band * PlanScale(g, o) * Prowess(nation, o), Defence(g, town.Town, s, enemy, o) * S.RaidDefence) < minOdds) continue;
-            if (best is null || d < best.Value.D || (d == best.Value.D && string.CompareOrdinal(town.Town, best.Value.Town) < 0))
-                best = (s, d, town.Town, staging);
+            if (Odds(band * PlanScale(g, o) * Prowess(nation, o), RaidGuard(g, town.Town, s, enemy, o)) < minOdds) continue;   // (3.11.0) a city: its outskirts
+            float w = RaidWeight(g, s, d, o);        // (3.11.0) raiders weigh a city as nearer
+            if (best is null || w < best.Value.D || (w == best.Value.D && string.CompareOrdinal(town.Town, best.Value.Town) < 0))
+                best = (s, w, town.Town, staging);
         }
         return best;
     }
@@ -780,6 +782,8 @@ sealed partial class Warfare
             chronicle.Tell(NewsKind.Skirmish, $"{from}{who} send raiders against {town.Name}, held by {NationName(enemy)}.", site);
         else if (kind == OpKind.Support)
             chronicle.Tell(NewsKind.War, $"Keeping their alliance, {Lower(NationName(nation))} march with {Lower(NationName(joins))} on {town.Name}.", site);
+        else if (kind == OpKind.Relief)
+            chronicle.Tell(NewsKind.War, $"Allied to you, {Lower(NationName(nation))} send a relief column to {town.Name} against {Lower(NationName(joins))}.", site);
         else if (called)
             chronicle.Tell(NewsKind.War, retake
                 ? $"At your call, {Lower(NationName(nation))} march to win back {town.Name} from {NationName(enemy)}."
@@ -794,6 +798,7 @@ sealed partial class Warfare
                 : $"{from}{who} march on {town.Name}, held by {NationName(enemy)}.", site);
         if (kind == OpKind.Siege) JoinAllies(g, a, site, day);
         if (kind == OpKind.Siege && answers.Length == 0) AnswerCalls(g, a, site, day);     // (3.9.0) a strike answers no further calls
+        if (kind is OpKind.Siege or OpKind.Raid) CallRelief(g, a, site, day);              // (3.11.0) allies of the player come to its aid
         return null;
     }
 
@@ -886,7 +891,7 @@ sealed partial class Warfare
             if (look is not { } l || l.Phase == 2)
             {
                 a.Broken = true;
-                Finish(g, a, site, victory: false, endEngine: false, why: a.Kind == OpKind.Raid ? "scattered before they reach" : a.Kind == OpKind.Support
+                Finish(g, a, site, victory: false, endEngine: false, why: a.Kind == OpKind.Raid ? "scattered before they reach" : a.Kind is OpKind.Support or OpKind.Relief
                     ? "scattered on the way" : "is broken before it can take the town");
                 continue;
             }
@@ -898,7 +903,7 @@ sealed partial class Warfare
                 a.Broken = true;
                 bool there = a.AtTarget >= 0;
                 Finish(g, a, site, victory: false, endEngine: true, why: a.Kind == OpKind.Raid ? (there ? "cut down at" : "scattered before they reach")
-                    : a.Kind == OpKind.Support ? "scattered on the way" : there ? "is cut down at the walls" : "is broken before it can take the town");
+                    : a.Kind is OpKind.Support or OpKind.Relief ? "scattered on the way" : there ? "is cut down at the walls" : "is broken before it can take the town");
                 continue;
             }
             if (l.Phase == 0)
@@ -923,9 +928,18 @@ sealed partial class Warfare
                 chronicle.Tell(a.Kind == OpKind.Raid ? NewsKind.Skirmish : NewsKind.War, a.Kind == OpKind.Raid
                     ? $"The raiders of {Lower(NationName(a.Nation))} fall upon {chronicle.Town(site)?.Name}."
                     : a.Kind == OpKind.Support ? $"{NationName(a.Nation)} have reached {chronicle.Town(site)?.Name} and join the siege of {Lower(NationName(a.Joins))}."
+                    : a.Kind == OpKind.Relief ? $"The relief column of {Lower(NationName(a.Nation))} reaches {chronicle.Town(site)?.Name} and stands against {Lower(NationName(a.Joins))}."
                     : $"{NationName(a.Nation)} have reached {chronicle.Town(site)?.Name} and lay siege to it.", site);
+                if (a.Kind is OpKind.Siege or OpKind.Raid) CallRelief(g, a, site, chronicle.Day);    // (3.11.0) the player may have come meanwhile
+                if (!assaults.Contains(a)) continue;
             }
             if (g.PlayerAt(site)) a.PlayerSaw = true;
+            if (a.Kind == OpKind.Relief)
+            {
+                // (3.11.0) a relief column stands while the attack it came for is there, and ends with it (Finish); one that finds none goes home.
+                if (!assaults.Any(x => x.Kind is (OpKind.Siege or OpKind.Raid) && x.Town == a.Town && x.Nation == a.Joins)) Finish(g, a, site, true, true, null);
+                continue;
+            }
             if (a.Kind == OpKind.Support)
             {
                 // (1.2.0) a joint assault stands with its ally's siege and ends with it (Finish); one that finds no siege of its ally there goes home.
@@ -947,7 +961,7 @@ sealed partial class Warfare
                 }
                 if (hours < S.RaidHours || (defenders >= 0 && hours < S.RaidHours * 2)) continue;
                 double band = Math.Max(1, WarMen(g, o, l.Standing)) * Prowess(a.Nation, o);        // (1.3.0) the men still standing (above 0: see the break above)
-                double guard = Defence(g, a.Town, site, holderNation, o) * S.RaidDefence;
+                double guard = RaidGuard(g, a.Town, site, holderNation, o) + ReliefDefence(g, a, o);    // (3.11.0) a city's outskirts; allies' relief
                 // (3.9.0) a side struck on a second front by the other's common cause fights with part of its strength drawn off
                 band *= DrawnFactor(DrawnBy(g, a.Nation, holderNation, a.Town));
                 guard *= DrawnFactor(DrawnBy(g, holderNation, a.Nation, a.Town));
@@ -965,7 +979,7 @@ sealed partial class Warfare
             }
             if (hours < r.SiegeHours) continue;
             double attack = Math.Max(1, WarMen(g, o, l.Standing)) * Prowess(a.Nation, o) + JointAttack(g, a, o);     // (1.3.0) the men still standing
-            double defence = Defence(g, a.Town, site, holderNation, o) * (a.Shaken ? 0.75 : 1);
+            double defence = (Defence(g, a.Town, site, holderNation, o) + ReliefDefence(g, a, o)) * (a.Shaken ? 0.75 : 1);   // (3.11.0) allies' relief
             // (3.9.0) a side struck on a second front by the other's common cause fights with part of its strength drawn off
             string? attackerDrawn = DrawnBy(g, a.Nation, holderNation, a.Town), defenderDrawn = DrawnBy(g, holderNation, a.Nation, a.Town);
             attack *= DrawnFactor(attackerDrawn);
@@ -1037,7 +1051,7 @@ sealed partial class Warfare
         if (!assaults.Remove(a)) return;          // ended already (a joint march ends with its siege)
         AidFinished(g, a);                         // (3.9.0) the enemy still answers a strike of a common cause for a while
         if (a.Broken && a.PlayerFought && a.AtTarget < 0) breaks++;     // (1.3.0) a march the player fought, broken on the road
-        if (endEngine) g.EndAssault(a.Faction, a.Id, victory, quiet: a.Kind is OpKind.Raid or OpKind.Support);
+        if (endEngine) g.EndAssault(a.Faction, a.Id, victory, quiet: a.Kind is OpKind.Raid or OpKind.Support or OpKind.Relief);
         g.DropRetries(a.Faction, a.Campaign);
         int day = chronicle.Day;
         var o = options();
@@ -1045,6 +1059,11 @@ sealed partial class Warfare
         string townName = chronicle.Town(site)?.Name ?? a.Town;
         int war = WarIndex(a.Nation, a.Enemy);
         double men = Math.Max(1, a.Men > 0 ? a.Men : ArmyMen(a.Forces));
+        if (a.Kind == OpKind.Relief)
+        {
+            ReliefEnded(g, a, site, victory, men, why);
+            return;
+        }
         if (a.Kind == OpKind.Support)
         {
             SupportEnded(g, a, site, victory, men, why);
@@ -1067,6 +1086,7 @@ sealed partial class Warfare
                 chronicle.Tell(NewsKind.Skirmish, $"The raiders of {Lower(NationName(a.Nation))} are {why ?? "beaten off at"} {townName}.", site);
                 Defeated(g, a, war, day);
             }
+            EndReliefs(g, a, site, victory);       // (3.11.0)
             Career?.AssaultEnded(g, a, site, victory);
             return;
         }
@@ -1100,6 +1120,7 @@ sealed partial class Warfare
             Defeated(g, a, war, day);
         }
         EndSupports(g, a, site, victory);
+        EndReliefs(g, a, site, victory);           // (3.11.0)
     }
 
     /// <summary>(2.1.0, Kenshi Races R6) Tells the gestures that something happened at a town (KuoRaces.Gestures.GestureEvents): the faction's
@@ -1303,6 +1324,7 @@ sealed partial class Warfare
     {
         OpKind.Raid => "Raiders",
         OpKind.Support => "Reinforcements",
+        OpKind.Relief => "Relief column",
         _ => "Army",
     };
 
@@ -1464,6 +1486,7 @@ sealed partial class Warfare
         {
             MusterWrite(w);
             SortieWrite(w);
+            MusterCauseWrite(w);     // version 8 (3.10.5): the cause a mustered second front answers
         }
         // (KUO Standalone, Task 5.3) the waiting wars that broke out, only when the facts have a waiting war (a game without one writes the bytes it
         // always did). Keep it last, after every versioned part (a later version's data goes before it): it is found by its magic, not a version.
@@ -1505,7 +1528,7 @@ sealed partial class Warfare
         return null;
     }
 
-    /// <summary>A saved wars block: version 7 (3.10.0: musters, the player's ambushes), version 6 (3.9.0: common causes), version 5 (3.7.0: regroups, refused truces), version 4, 1.2.0's version 3 (the player's fight starts empty), 1.1.0's version 2 (the player's hand starts
+    /// <summary>A saved wars block: version 8 (3.10.5: the cause a mustered second front answers), version 7 (3.10.0: musters, the player's ambushes), version 6 (3.9.0: common causes), version 5 (3.7.0: regroups, refused truces), version 4, 1.2.0's version 3 (the player's fight starts empty), 1.1.0's version 2 (the player's hand starts
     /// empty too) or 1.0.2's version 1 (its operations are sieges; the strength state starts empty too).</summary>
     internal string? Read(BinaryReader r)
     {
@@ -1560,6 +1583,7 @@ sealed partial class Warfare
         AidRead(r, v);
         MusterRead(r, v);        // (3.10.0) version 7; older blocks start them empty
         SortieRead(r, v);
+        MusterCauseRead(r, v);   // (3.10.5) version 8
         if (ReadBrokenOut(r) is { } waiting) return waiting;      // (Task 5.3) after every versioned part
         // The engine does not save a campaign's phase timer: an assault at the walls lays its siege again from the load.
         foreach (var a in assaults) { a.AtTarget = -1; a.LastLook = -1; }

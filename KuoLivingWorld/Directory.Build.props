@@ -1,12 +1,12 @@
 <Project>
   <!--
-    The game every project here builds against: the newest installed Meitou, 0.28.2 (.NET 11: build with MeitouMods/_sdk/dotnet11/dotnet.exe).
+    The game every project here builds against: the newest installed Meitou, 0.33.0 (.NET 11: build with MeitouMods/_sdk/dotnet11/dotnet.exe).
     Newest Meitou only (owner rule 2026-11-25): one build, no Classic/Modern layouts. -p:GameDir=<folder holding MeitouClient.dll> or
     MEITOU_GAME_DIR picks another game folder.
   -->
   <PropertyGroup>
     <GameDir Condition="'$(GameDir)' == '' and '$(MEITOU_GAME_DIR)' != ''">$(MEITOU_GAME_DIR)</GameDir>
-    <GameDir Condition="'$(GameDir)' == ''">$(LOCALAPPDATA)\Meitou\versions\0.28.2</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">$(LOCALAPPDATA)\Meitou\versions\0.33.0</GameDir>
     <!-- Nothing under a bin, obj or dist folder belongs to a project: a check's bin holds COPIES of game DLLs, and MSBuild would otherwise offer them as
          references ahead of GameDir (a build after a game update then compiles against the old game). -->
     <DefaultItemExcludes>$(DefaultItemExcludes);**/bin/**;**/obj/**;**/dist/**</DefaultItemExcludes>

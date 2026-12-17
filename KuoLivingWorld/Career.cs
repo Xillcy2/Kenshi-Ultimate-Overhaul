@@ -118,7 +118,7 @@ sealed class Career
     /// winner, or it is the holder's last town and kept): merit for beating the garrison, no "taking", no called bonus and no town to govern.</summary>
     internal void AssaultEnded(IWar g, Assault a, int site, bool victory, bool held = true)
     {
-        if (!options().CareerOn) return;
+        if (!options().CareerOn || a.Kind == OpKind.Relief) return;      // (3.11.0) an ally's relief column earns no one merit
         string town = facts.TownsByRecord.GetValueOrDefault(a.Town)?.Name ?? a.Town;
         if (!a.PlayerSaw)
         {

@@ -120,6 +120,17 @@ sealed class Options
         Min = 1, Max = 3, Step = 1, VisibleWhen = nameof(SortiesShown))]
     public int AmbushFightHours { get; set; } = 2;
 
+    // (3.11.0, a Discord thread of 2026-12-16: "once you're allies, all they really do is stop charging you taxes or provide minor help in small-scale battles")
+    [Setting("Allies come to your aid", Hint = "When a nation lays siege to or raids a town of your own power, or the town your people stand in, a nearby nation allied with you (its relation to you 50 or more) that is at war with or hostile to the attackers may send a relief column: half the time at 50, always at 100. Seen, the column fights; unseen, it adds to the town's defence. Off: allies stay home.")]
+    public bool AlliesRelieve { get; set; } = true;
+
+    [Setting("Allies trade at better prices", Hint = "Shops whose people are allied with you (relation 50 or more) sell to you for 10% less and pay you 10% more, up to 20% at relation 100. Off: everyone trades at the game's prices.")]
+    public bool AlliesTrade { get; set; } = true;
+
+    // (3.11.0, the same thread: "it has seemed peaceful in the major cities so far")
+    [Setting("Raids reach the cities", Hint = "Raiders strike the outskirts of cities and capitals too (not their walls), and a city your people stand in draws raids from the nations at war with its holder. Off: raids go only where a raid could beat the whole garrison, as before.")]
+    public bool CityRaids { get; set; } = true;
+
     [Setting("Recruits from deeds", Hint ="Slaves you free and bring to an Anti-Slaver town, captives of the Holy Nation you bring to a Flotsam town, and enemy leaders you jail swell a nation's ranks.")]
     public bool Deeds { get; set; } = true;
 
@@ -198,7 +209,8 @@ sealed class Options
     public bool FavourEditionShown => OtherEdition;
 
     /// <summary>(KUO Standalone, Task 2.7) My Faction's "A rising power makes enemies" shows only on the normal KUO's page.</summary>
-    public bool RisingPowerShown => !OtherEdition;
+    internal static bool EditionHasPlayerFaction { get; set; }
+    public bool RisingPowerShown => !OtherEdition || EditionHasPlayerFaction;
 
     /// <summary>(KUO Standalone, Task 7.0) Whether the facts in use (after the race layer) name a common cause, set once by <see cref="UseCauses"/>
     /// before the page is made: "Nations of a common cause help each other" does nothing without one, so it shows only then. Shown until counted.</summary>

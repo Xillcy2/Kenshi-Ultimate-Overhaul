@@ -20,6 +20,8 @@ sealed class Muster
     public bool Called;               // the player called it (Career > Call an assault)
     public bool InForce;              // the siege after a regroup, marching in force
     public int Need;                  // the player's people asked for
+    public string Answers = "";       // (3.10.5) a strike on a second front: the nation of its common cause whose fight it answers
+    public bool Defending;            // (3.10.5) that nation was besieged (else it marched on the same enemy)
 }
 
 /// <summary>(3.10.0) The Career page's Field orders (and the chronicle box's word on them): the musters, the ambush, the towns to lie in wait near.</summary>
@@ -76,7 +78,7 @@ sealed partial class Warfare
     /// <summary>Launches an operation, or (the nation the player serves, the player within reach) musters it first. Null when it started or musters,
     /// else why not (as <see cref="Launch"/>).</summary>
     string? LaunchOrMuster(IWar g, string nation, string enemy, int site, string faction, bool retake, int day, OpKind kind, int forces, int staging,
-        bool called = false, bool inForce = false)
+        bool called = false, bool inForce = false, string answers = "", bool defending = false)
     {
         if (MusterPlan(g, nation, faction, kind, site, staging) is { } plan)
         {
@@ -84,20 +86,22 @@ sealed partial class Warfare
             {
                 Nation = nation, Enemy = enemy, Town = chronicle.Town(site)!.Town, Faction = faction, Retake = retake, Kind = kind, Forces = forces,
                 Staging = staging >= 0 ? chronicle.Town(staging)?.Town ?? "" : "", At = chronicle.Town(plan.At)!.Town, Due = plan.Due, Day = day,
-                Called = called, InForce = inForce, Need = plan.Need,
+                Called = called, InForce = inForce, Need = plan.Need, Answers = answers, Defending = defending,
             }, plan.At, site);
             return null;
         }
-        return Launch(g, nation, enemy, site, faction, retake, day, kind, forces, staging, called: called, inForce: inForce);
+        return Launch(g, nation, enemy, site, faction, retake, day, kind, forces, staging, called: called, inForce: inForce, answers: answers, defending: defending);
     }
 
     /// <summary>Whether this operation musters: where, when it leaves and the people asked; null when it marches at once (the setting, a nation the
-    /// player does not serve or rules, a support or a second front (they never come here), no muster town, or the player's people too far).</summary>
+    /// player does not serve or rules, a support, no muster town, or the player's people too far). (3.10.5) A strike on a second front for a nation of
+    /// its common cause musters too (a Discord report, 2026-12-14: "Flotsam got attacked and HNO tried to distract their attackers by sieging another
+    /// place ... I'm allied with HNO but didn't get called up even though I'm relatively close"): it marched at once and never summoned the player.</summary>
     (int At, double Due, int Need)? MusterPlan(IWar g, string nation, string faction, OpKind kind, int site, int staging)
     {
         var o = options();
         if (!MustersOn(o) || MusterR is not { } m || Career is not { } k || k.Served != nation || nation == Career.PlayerPower) return null;
-        if (kind == OpKind.Support || (kind == OpKind.Raid && !(m.Raids && o.MusterRaids))) return null;
+        if (kind is OpKind.Support or OpKind.Relief || (kind == OpKind.Raid && !(m.Raids && o.MusterRaids))) return null;
         int at = staging >= 0 ? staging : MusterTown(g, nation, faction, site);
         if (at < 0 || chronicle.Town(at) is null) return null;
         double km = PartyKm(g, at);
@@ -160,9 +164,13 @@ sealed partial class Warfare
         string rank = Career!.RankName(mu.Nation);
         string held = $"held by {NationName(mu.Enemy)}";
         string leave = $"The army leaves {When(mu.Due)} (in {hours} {(hours == 1 ? "hour" : "hours")})";
-        chronicle.Tell(NewsKind.Career, mu.Called
+        string cause = mu.Answers.Length == 0 ? "" : mu.Defending
+            ? $" Answering the call of {Lower(NationName(mu.Answers))}, to draw its enemies away from them."
+            : $" Striking together with {Lower(NationName(mu.Answers))}.";
+        if (mu.Answers.Length > 0) cause += " A second front: come if you can, missing it costs you nothing.";
+        chronicle.Tell(NewsKind.Career, (mu.Called
             ? $"At your call, {Lower(N)} gather at {place} {Aim(mu, target)}, {held}. {leave}: as a {rank}, be there with {People(mu.Need)} on their feet."
-            : $"Muster: {N} gather at {place} {Aim(mu, target)}, {held}. {leave}: as a {rank}, you are to be there with {People(mu.Need)} on their feet.", at);
+            : $"Muster: {N} gather at {place} {Aim(mu, target)}, {held}. {leave}: as a {rank}, you are to be there with {People(mu.Need)} on their feet.") + cause, at);
         g.PostMarch($"Muster: {N} gather at {place} {Aim(mu, target)}. Leaves {When(mu.Due)}; be there with {People(mu.Need)}.");
     }
 
@@ -237,13 +245,15 @@ sealed partial class Warfare
         int site = chronicle.SiteOf(mu.Town), at = chronicle.SiteOf(mu.At);
         string place = chronicle.Town(at)?.Name ?? mu.At, target = chronicle.Town(site)?.Name ?? mu.Town;
         int staging = mu.Staging.Length > 0 ? chronicle.SiteOf(mu.Staging) : -1;
-        if (Launch(g, mu.Nation, mu.Enemy, site, mu.Faction, mu.Retake, chronicle.Day, mu.Kind, mu.Forces, staging, called: mu.Called, inForce: mu.InForce) is { } fail)
+        if (Launch(g, mu.Nation, mu.Enemy, site, mu.Faction, mu.Retake, chronicle.Day, mu.Kind, mu.Forces, staging, called: mu.Called, inForce: mu.InForce,
+                answers: mu.Answers, defending: mu.Defending) is { } fail)
         {
             if (mu.InForce && WarIndex(mu.Nation, mu.Enemy) is >= 0 and var war) regrouped.Add($"{war}|{mu.Nation}");
             if (mu.Called) lastCall = -100000;
             chronicle.Tell(NewsKind.Career, $"{NationName(mu.Nation)} cannot march from {place} on {target}: {fail}.", at);
             return;
         }
+        if (mu.Answers.Length > 0) strikes++;     // (3.10.5) a second front that mustered counts when it marches
         Judge(g, mu, at, place);
         if (assaults.LastOrDefault(a => a.Nation == mu.Nation && a.Town == mu.Town && a.Kind == mu.Kind) is { } op)
         {
@@ -266,6 +276,12 @@ sealed partial class Warfare
             mustersAnswered++;
             missDays.Clear();
             k.Earn(g, mu.Nation, m.MeritAnswered, $"for answering the muster at {place} with {People(men)}");
+            return;
+        }
+        if (mu.Answers.Length > 0)
+        {
+            // A second front for a friend's cause is the player's choice (a player asked for it, 2026-12-15): no merit lost, not a failed muster.
+            chronicle.Tell(NewsKind.Career, $"The army marched from {place} without you{(men > 0 ? $" ({men} of the {mu.Need} people)" : "")}. A second front: nobody holds it against you.", at);
             return;
         }
         missDays.Add(day);
@@ -335,7 +351,7 @@ sealed partial class Warfare
             parts.Add($"No muster now. When {N} march and your people could reach their muster town within {m.LeadMaxHours:0} hours (about " +
                       $"{Math.Max(0, (m.LeadMaxHours - m.SpareHours) * m.KmPerHour):0} km), they summon you (news and a message).");
         parts.Add($"As a {k.RankName(k.Served)} you bring {People(m.NeedFor(rank, false))} to a siege's muster{(m.Raids && o.MusterRaids ? $", {m.NeedFor(rank, true)} to a raid's" : "")}. " +
-                  $"Answered: +{m.MeritAnswered} merit; too few: {m.MeritShort}; nobody: {m.MeritMissed}." +
+                  $"Answered: +{m.MeritAnswered} merit; too few: {m.MeritShort}; nobody: {m.MeritMissed} (a second front for a friend: nothing lost)." +
                   (m.ReprimandAfter > 0 ? $" {m.ReprimandAfter} failed in a row: a reprimand ({m.MeritReprimand} merit)" : "") +
                   (m.DismissAfter > 0 ? $"; {m.DismissAfter}: they dismiss you." : "."));
         parts.Add($"Your musters: {mustersAnswered} answered, {mustersShort} short, {mustersMissed} missed" +
@@ -365,7 +381,7 @@ sealed partial class Warfare
         return string.Join("; ", parts);
     }
 
-    // ---------------------------------------------------------------- hash, save (wars block version 7)
+    // ---------------------------------------------------------------- hash, save (wars block version 7; version 8: the second fronts' causes)
 
     void MusterHash(ref StateHasher h)
     {
@@ -374,7 +390,7 @@ sealed partial class Warfare
         {
             h.Add(Rng.StableHash(mu.Nation)); h.Add(Rng.StableHash(mu.Enemy)); h.Add(Rng.StableHash(mu.Town)); h.Add(Rng.StableHash(mu.Faction));
             h.Add(mu.Retake); h.Add((int)mu.Kind); h.Add(mu.Forces); h.Add(Rng.StableHash(mu.Staging)); h.Add(Rng.StableHash(mu.At)); h.Add(mu.Due);
-            h.Add(mu.Day); h.Add(mu.Called); h.Add(mu.InForce); h.Add(mu.Need);
+            h.Add(mu.Day); h.Add(mu.Called); h.Add(mu.InForce); h.Add(mu.Need); h.Add(Rng.StableHash(mu.Answers)); h.Add(mu.Defending);
         }
         h.Add(Rng.StableHash(missNation));
         h.Add(missDays.Count);
@@ -415,5 +431,25 @@ sealed partial class Warfare
         for (int n = r.ReadInt32(); n > 0; n--) missDays.Add(r.ReadInt32());
         mustersCalled = r.ReadInt32(); mustersAnswered = r.ReadInt32(); mustersShort = r.ReadInt32(); mustersMissed = r.ReadInt32(); reprimands = r.ReadInt32();
         dismissals = r.ReadInt32();
+    }
+
+    /// <summary>(3.10.5, version 8) The cause each muster answers (a second front), after the musters and ambushes.</summary>
+    void MusterCauseWrite(BinaryWriter w)
+    {
+        w.Write(musters.Count);
+        foreach (var mu in musters) { w.Write(mu.Answers); w.Write(mu.Defending); }
+    }
+
+    /// <summary>The version 8 part; older blocks leave every muster answering no one (as it was).</summary>
+    void MusterCauseRead(BinaryReader r, int v)
+    {
+        if (v < 8) return;
+        int n = r.ReadInt32();
+        for (int i = 0; i < n; i++)
+        {
+            string answers = r.ReadString();
+            bool defending = r.ReadBoolean();
+            if (i < musters.Count) { musters[i].Answers = answers; musters[i].Defending = defending; }
+        }
     }
 }

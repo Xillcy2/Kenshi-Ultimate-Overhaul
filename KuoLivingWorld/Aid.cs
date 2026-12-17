@@ -171,13 +171,18 @@ sealed partial class Warfare
         int army = Army(g, nation, o);
         if (PickSiege(g, nation, enemy, origins, army, o) is { } t)
         {
-            if (Launch(g, nation, enemy, t.Site, t.Faction, t.Retake, day, OpKind.Siege, army, t.Staging, answers: fellow, defending: defending) is null) strikes++;
+            // (3.10.5) the nation the player serves summons the player first (a muster), as for any march of its own
+            int before = musters.Count;
+            if (LaunchOrMuster(g, nation, enemy, t.Site, t.Faction, t.Retake, day, OpKind.Siege, army, t.Staging, answers: fellow, defending: defending) is null
+                && musters.Count == before) strikes++;
             return;
         }
         if (!o.Skirmishes) return;
         int band = RaidBand(army);
+        int was = musters.Count;
         if (PickRaid(g, nation, enemy, origins, band, o, Math.Clamp(Aid.StrikeOdds, 0, 1)) is { } r
-            && Launch(g, nation, enemy, r.Site, NearestOwnFaction(g, nation, r.Site), false, day, OpKind.Raid, band, r.Staging, answers: fellow, defending: defending) is null)
+            && LaunchOrMuster(g, nation, enemy, r.Site, NearestOwnFaction(g, nation, r.Site), false, day, OpKind.Raid, band, r.Staging, answers: fellow, defending: defending) is null
+            && musters.Count == was)
             strikes++;
     }
 
@@ -191,7 +196,7 @@ sealed partial class Warfare
         if (fellows.Count == 0) return null;
         foreach (var f in fellows)
         {
-            if (assaults.Any(x => x.Nation == f && x.Enemy == enemy && x.Town != town && x.Kind != OpKind.Support)) return f;
+            if (assaults.Any(x => x.Nation == f && x.Enemy == enemy && x.Town != town && x.Kind is not (OpKind.Support or OpKind.Relief))) return f;
             if (drawnUntil.TryGetValue($"{enemy}|{f}", out double until) && g.GameHours <= until) return f;
         }
         return null;
@@ -200,7 +205,7 @@ sealed partial class Warfare
     /// <summary>An operation ended: a nation in a pact against its enemy leaves that enemy answering its strike for aid drawn_hours more.</summary>
     void AidFinished(IPolitics g, Assault a)
     {
-        if (a.Kind == OpKind.Support || !pacts.Any(p => p.Against == a.Enemy && (p.A == a.Nation || p.B == a.Nation))) return;
+        if (a.Kind is OpKind.Support or OpKind.Relief || !pacts.Any(p => p.Against == a.Enemy && (p.A == a.Nation || p.B == a.Nation))) return;
         drawnUntil[$"{a.Enemy}|{a.Nation}"] = g.GameHours + Math.Max(0, Aid.DrawnHours);
     }
 

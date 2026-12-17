@@ -225,7 +225,8 @@ sealed class FakeMap(string[] records, float[] xs, Dictionary<string, string> ma
     public bool PlayerAt(int site) => site == PlayerSite;
     public bool PlayerMarching;
     public bool PlayerWith(string faction, int id) => PlayerMarching;
-    public bool Walled(int site) => false;
+    public readonly HashSet<int> WalledSites = [];      // (3.11.0) the cities and capitals
+    public bool Walled(int site) => WalledSites.Contains(site);
     public double ForceRoll = -1;
     public double Roll(ulong key) => ForceRoll >= 0 ? ForceRoll : (Rng.Mix(key) >> 11) * (1.0 / (1UL << 53));
     public void SetWar(string a, string b, bool war) { }

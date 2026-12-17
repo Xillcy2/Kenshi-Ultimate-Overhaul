@@ -314,6 +314,16 @@ sealed class WorldGame(PopulationData data) : IWar
 
     public float PlayerRelation(string faction) => FactionIndex(faction) is >= 0 and var f && PlayerFaction >= 0 ? data.Relations.Get(PlayerFaction, f) : 0;
 
+    /// <summary>(3.11.0) The relation to the player of the people of the shop in a deal, when the customer is one of the player's own people and the
+    /// shop is another faction's; null otherwise (the price stays the game's).</summary>
+    internal float? ShopRelation(World w, in Meitou.Simulation.Trading.TradeDeal deal)
+    {
+        int player = w.Player.Faction >= 0 ? w.Player.Faction : data.PlayerFaction;
+        if (player < 0 || !w.Characters.TryResolveNext(deal.Customer, out int slot) || w.Characters.Cold(slot) is not { } customer) return null;
+        if (customer.Faction != player || w.Squads.Find(deal.ShopSquad) is not { } shop || shop.Faction < 0 || shop.Faction == player) return null;
+        return data.Relations.Get(player, shop.Faction);
+    }
+
     public void AddPlayerRelation(string faction, float delta)
     {
         if (FactionIndex(faction) is >= 0 and var f && PlayerFaction >= 0) data.Relations.Add(PlayerFaction, f, delta);
@@ -496,7 +506,7 @@ static class WarHooks
 /// The tick system: one per world (made again for every new game and load). Placed before the population, so a recovery marker set at the start
 /// of a game day is read by the same tick's town loads. Hashed (determinism check) and saved in the mod's sidecar.
 /// </summary>
-sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldReady
+sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldReady, Meitou.Simulation.Trading.ITradePriceFilter
 {
     /// <summary>The name the system is registered under (<c>AddSystem</c>), which keys its entry in the save's sidecar.</summary>
     internal const string SystemName = "kuo politics";
@@ -572,6 +582,17 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
         dialogueGame.Use(act.World);
         recruiters.Dialogue(Career, dialogueGame, act, confirm);
         if (confirm) PublishWar();
+    }
+
+    /// <summary>(3.11.0) The engine's trade price filter: a shop whose people are the player's ally (relation at least the design's [allies] relation)
+    /// sells to the player's people for less and buys from them for more (<see cref="Warfare.PriceFactor"/>). Setting "Allies trade at better prices".
+    /// Reads the relations and the settings copy only; changes no state.</summary>
+    public long Price(World world, in Meitou.Simulation.Trading.TradeDeal deal, long price)
+    {
+        var o = Options.Snapshot;
+        if (!o.AlliesTrade || price <= 0 || game.ShopRelation(world, deal) is not float relation) return price;
+        double f = Warfare.PriceFactor(facts.File.Allies, relation, deal.Sell);
+        return f == 1 ? price : Math.Max(deal.Sell ? price : 1, (long)Math.Round(price * f));
     }
 
     public void Inputs(World world, IReadOnlyList<SimCommand> commands)
