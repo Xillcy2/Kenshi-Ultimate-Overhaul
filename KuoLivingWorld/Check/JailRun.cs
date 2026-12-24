@@ -444,7 +444,7 @@ static class JailRun
 
     static string Name(Determinism.Setup s, string id) => s.Db.Find(id)?.Name ?? id;
 
-    static List<CharacterId> Player(World w)
+    internal static List<CharacterId> Player(World w)
     {
         var people = new List<CharacterId>();
         for (int i = 0; i < w.Characters.HighWater; i++)
@@ -466,7 +466,7 @@ static class JailRun
     }
 
     /// <summary>Runs ticks for at most <paramref name="hours"/> game hours, or until <paramref name="done"/>; engine faults are printed and skipped.</summary>
-    static bool Until(World w, double hours, Func<bool> done)
+    internal static bool Until(World w, double hours, Func<bool> done)
     {
         double end = w.GameHours + hours;
         int faults = 0;

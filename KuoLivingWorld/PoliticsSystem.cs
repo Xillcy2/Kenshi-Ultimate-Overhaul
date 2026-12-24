@@ -78,7 +78,8 @@ sealed class WorldGame(PopulationData data) : IWar
             var list = Gates(record);
             if (list.Count > weight && list.All(w => IWorldStates.Passes(states, data.Db, w.Id, w.V0))) (best, weight) = (record.StringId, list.Count);
         }
-        return best;
+        // (3.15.0) as the engine's own choice is corrected (TownKeep)
+        return KuoLivingWorldMod.Facts is { } facts ? TownKeep.Decide(facts, data.Db, s.Record.Id, s.Replacement?.Id, best, states, W.Uniques, Options.Snapshot) : best;
     }
 
     List<RecordLink> Gates(GameRecord record)
@@ -713,9 +714,10 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
     /// </summary>
     public void Ready(World world, bool fromSave)
     {
-        if (world.Start.Kind != WorldStartKind.Import) return;
         game.Use(world);
         Options.Take();
+        DrifterPeace.Mend(population.Relations, population.Factions);      // (3.15.0) before the import's early way out: every load
+        if (world.Start.Kind != WorldStartKind.Import) return;
         if (!Options.Snapshot.CareerOn || !Options.Snapshot.CareerImport)
         {
             KuoLivingWorldMod.Context?.Log("import: the career starts afresh (setting)");

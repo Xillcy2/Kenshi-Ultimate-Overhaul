@@ -314,8 +314,7 @@ sealed class Chronicle
         return n == sites.Length && k >= 1 && k < n ? sites[k] : -1;
     }
 
-    Holding HoldingOf(TownFact town, string record) =>
-        facts.Holdings.TryGetValue(town.Town, out var map) && map.TryGetValue(record, out var h) ? h : new(town.Faction, "normal");
+    Holding HoldingOf(TownFact town, string record) => facts.HoldingOf(town, record);
 
     // ---------------------------------------------------------------- words
 

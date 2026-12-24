@@ -159,6 +159,15 @@ public sealed class KuoLivingWorldMod : IMod
         try { grind = UweEase.Install(c.Harmony, c.Data, Options.Live); }
         catch (Exception e) { grind = $"as UWE ({e.GetType().Name}: {e.Message})"; c.LogError($"UWE's grind {grind}"); }
         c.Log($"rescue raids need their leader held {rescues} ({RescueGate.Leaders.Count}); UWE's grind: {grind}");
+        // (3.15.0) taken towns stay taken, the tribes' towns, and the Drifters' peace (TownKeep.cs, DrifterPeace.cs)
+        string keep, peace;
+        try { keep = TownKeep.Install(c.Harmony, c.Data); }
+        catch (Exception e) { keep = $"off ({e.GetType().Name}: {e.Message})"; }
+        if (keep != "on") c.LogError($"taken towns {keep}: another mod's version may take a town you took");
+        try { peace = DrifterPeace.Install(c.Harmony); }
+        catch (Exception e) { peace = $"off ({e.GetType().Name}: {e.Message})"; }
+        if (peace != "on") c.LogError($"Drifters' peace {peace}: one Drifter's fight may turn a people against them all");
+        c.Log($"taken towns stay taken {keep}; Drifters keep out of feuds {peace}");
         MapLayer.NationColours = facts.File.Nations.SelectMany(n => n.Factions.Select(f => (Name: facts.FactionName(f), n.Colour)))
             .GroupBy(x => x.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => MapLayer.Hex(g.First().Colour), StringComparer.Ordinal);
 

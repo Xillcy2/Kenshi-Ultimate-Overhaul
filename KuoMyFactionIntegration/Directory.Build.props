@@ -1,10 +1,10 @@
 <Project>
-  <!-- Folder of an unpacked Meitou release (the mod is built against 0.45.0). Every project here compiles against the
+  <!-- Folder of an unpacked Meitou release (the mod is built against 0.47.0). Every project here compiles against the
        framework and Meitou DLLs in that folder. Override without editing:  set the MeitouDir environment variable,
-       or pass  dotnet build -p:MeitouDir=D:/Path/To/Meitou/versions/0.45.0  -->
+       or pass  dotnet build -p:MeitouDir=D:/Path/To/Meitou/versions/0.47.0  -->
   <PropertyGroup>
     <MeitouDir Condition="'$(MeitouDir)' == '' and '$(GameDir)' != ''">$(GameDir)</MeitouDir>
     <MeitouDir Condition="'$(MeitouDir)' == '' and '$(MEITOU_GAME_DIR)' != ''">$(MEITOU_GAME_DIR)</MeitouDir>
-    <MeitouDir Condition="'$(MeitouDir)' == ''">$(LOCALAPPDATA)\Meitou\versions\0.45.0</MeitouDir>
+    <MeitouDir Condition="'$(MeitouDir)' == ''">$(LOCALAPPDATA)\Meitou\versions\0.47.0</MeitouDir>
   </PropertyGroup>
 </Project>

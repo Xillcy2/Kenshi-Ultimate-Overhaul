@@ -136,18 +136,24 @@ static class TownHands
     /// record lists with a faction of its own (Empire Peasants in a United Cities town, the Tech Hunters in an occupied Flats Lagoon: 153 records
     /// of the tables list another holder's people so) always belongs.
     /// </summary>
-    static bool OfOtherRecord(PopulationData data, Platoon p, TownSite site)
+    static bool OfOtherRecord(PopulationData data, Platoon p, TownSite site, string? was = null)
     {
         if (PeopleOfTown(data, site.Record.Id) is not { } town || KuoLivingWorldMod.Facts is not { } facts
             || !facts.TownsByRecord.TryGetValue(site.Record.Id, out var fact) || !facts.Holdings.TryGetValue(fact.Town, out var held)) return false;
         string now = site.Replacement?.Id ?? site.Record.Id;
         var (free, caged) = town.ByRecord.TryGetValue(now, out var c) ? c : PeopleOf(data, now, site.Record.Id);
         bool listed = free.Contains(p.TemplateId) || caged.Contains(p.TemplateId) && Jailed(p);
-        var h = held.TryGetValue(now, out var x) ? x : new Holding(fact.Faction, "normal");
+        var h = facts.HoldingOf(fact, now);
         // a row is ruins only when it names no faction ("ruined" also labels a town its own people lost to another faction)
         int holder = h.Faction is { } hf ? data.FactionIndex(hf) : h.Condition == "ruined" ? -1 : data.FactionIndex(site.Town.Faction ?? "");
         int faction = FactionOf(data, p);
         bool otherHolder = faction >= 0 && faction != holder && held.Values.Any(o => o.Faction is { } of && data.FactionIndex(of) == faction);
+        // (3.15.0) the version another mod gave the town, which it has just lost: its people are in none of our records
+        if (was is not null && !held.ContainsKey(was))
+        {
+            otherHolder |= faction >= 0 && faction != holder && TownKeep.HolderOf(was) is { } wf && data.FactionIndex(wf) == faction;
+            if (!listed && PeopleOf(data, was, site.Record.Id) is var them && (them.Free.Contains(p.TemplateId) || them.Jailed.Contains(p.TemplateId) && Jailed(p))) return true;
+        }
         if (!listed) return town.All.Contains(p.TemplateId) || otherHolder;
         return otherHolder && data.Db.Find(p.TemplateId)?.GetReferences("faction") is not { Count: > 0 };
     }
@@ -232,8 +238,8 @@ static class TownHands
             string now = site.Replacement?.Id ?? site.Record.Id;
             if (now == __state || KuoLivingWorldMod.Facts is not { } facts || !facts.TownsByRecord.TryGetValue(site.Record.Id, out var town)
                 || !facts.Holdings.TryGetValue(town.Town, out var held)) return;
-            var before = held.TryGetValue(__state, out var b) ? b : new Holding(town.Faction, "normal");
-            var after = held.TryGetValue(now, out var a) ? a : new Holding(town.Faction, "normal");
+            var before = facts.HoldingOf(town, __state);
+            var after = facts.HoldingOf(town, now);
             bool ruinsBefore = before.Faction is null && before.Condition == "ruined", ruinsAfter = after.Faction is null && after.Condition == "ruined";
             if (ruinsBefore == ruinsAfter && string.Equals(before.Faction, after.Faction, StringComparison.Ordinal)) return;   // the same holder
             if (Data is not { } data) return;
@@ -241,7 +247,7 @@ static class TownHands
             foreach (var p in world.Platoons.All.Where(p => p.Origin == site.Index).OrderBy(p => p.Id).ToList())
             {
                 if (!Ours(p)) { notOurs++; continue; }
-                if (!OfOtherRecord(data, p, site))
+                if (!OfOtherRecord(data, p, site, __state))
                 {
                     kept++;
                     int fo = FactionOf(data, p);

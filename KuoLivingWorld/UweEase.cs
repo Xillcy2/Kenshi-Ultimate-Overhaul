@@ -1,7 +1,9 @@
 using HarmonyLib;
 using Meitou.Data;
+using Meitou.Data.Gameplay;
 using Meitou.Data.Gameplay.Construction;
 using Meitou.Data.Gameplay.Economy;
+using Meitou.Simulation.Locks;
 
 namespace KuoLivingWorld;
 
@@ -25,9 +27,115 @@ static class UweEase
     internal const string BooksUwe = "As UWE", BooksStorage = "None for storage", BooksEarly = "None up to tech level 3", BooksFewer = "Half as many";
 
     /// <summary>The choices in force this session.</summary>
-    internal static bool SmithBenches, BaseCopper;
+    internal static bool SmithBenches, BaseCopper, BaseLocks, BaseLoot;
     internal static string Books = BooksUwe;
     static bool uweCopper;
+
+    /// <summary>(3.15.0, Discord: "Including the stealing nerf?") What looted and stolen goods sell for: the overhaul's share of the price (UWE's is lower
+    /// still) and the base game's.</summary>
+    internal const float KuoLoot = 0.4f, KuoLootGear = 0.15f, BaseLootMult = 0.5f, BaseLootGear = 0.25f;
+
+    /// <summary>(3.15.0) Each people whose locks UWE made harder: its lock level and spread now, and the base game's (a people the base game lacks: the
+    /// game's own default).</summary>
+    internal static readonly Dictionary<string, (int Level, int Random, int BaseLevel, int BaseRandom)> Locks = new(StringComparer.Ordinal)
+    {
+        ["10-UC Warring Factions.mod"] = (80, 15, 40, 10),
+        ["1083-gamedata.base"] = (70, 25, 25, 10),
+        ["1084-gamedata.base"] = (75, 20, 55, 20),
+        ["1085-gamedata.base"] = (55, 10, 40, 10),
+        ["1088-gamedata.base"] = (70, 25, 55, 20),
+        ["11-UC Warring Factions.mod"] = (80, 15, 40, 10),
+        ["11624-Dialogue (10).mod"] = (70, 25, 40, 20),
+        ["12-UC Warring Factions.mod"] = (80, 15, 40, 10),
+        ["1214-gamedata.base"] = (70, 25, 40, 10),
+        ["1229-gamedata.base"] = (70, 25, 50, 20),
+        ["1233-gamedata.base"] = (70, 25, 40, 10),
+        ["14459-rebirth.mod"] = (75, 20, 40, 10),
+        ["1531900-Highlanders.mod"] = (70, 25, 40, 10),
+        ["1531903-Northern Hivers.mod"] = (60, 15, 40, 10),
+        ["1532482-__May 18 2.mod"] = (65, 20, 40, 10),
+        ["1533842-Midland Hivers.mod"] = (60, 15, 40, 10),
+        ["1533849-Northern Bandits Expanded.mod"] = (65, 20, 40, 10),
+        ["1533851-Northern Bandits Expanded.mod"] = (65, 20, 40, 10),
+        ["1533874-rebirth.mod"] = (80, 25, 55, 22),
+        ["1535107-Mist Ghouls.mod"] = (75, 20, 40, 10),
+        ["16855-gamedata.base"] = (70, 25, 40, 10),
+        ["16860-gamedata.base"] = (55, 10, 40, 10),
+        ["18000-gamedata.base"] = (60, 15, 40, 10),
+        ["18007-rebirth.mod"] = (55, 10, 40, 10),
+        ["18011-rebirth.mod"] = (55, 10, 40, 10),
+        ["18891-rebirth.mod"] = (60, 15, 40, 10),
+        ["235863755-Kenshi Ultimate Overhaul.mod"] = (70, 25, 40, 10),
+        ["261462374-Kenshi Ultimate Overhaul.mod"] = (70, 25, 40, 10),
+        ["2757337-Narko's Disciples.mod"] = (60, 15, 40, 10),
+        ["2757432-Dune Rebels.mod"] = (60, 15, 40, 10),
+        ["2757451-Hook Rebels.mod"] = (60, 15, 40, 10),
+        ["2757483-Bele'coz.mod"] = (60, 15, 40, 10),
+        ["2757484-Shek Hunters.mod"] = (60, 15, 40, 10),
+        ["2758392-Bandits Expansion.mod"] = (65, 20, 40, 10),
+        ["2759167-Bandits Expansion.mod"] = (75, 20, 40, 10),
+        ["2760605-Minor Factions Expansion.mod"] = (90, 10, 40, 10),
+        ["40551-rebirth.mod"] = (70, 25, 40, 10),
+        ["41162-Dialogue.mod"] = (60, 15, 30, 20),
+        ["42022-rebirth.mod"] = (60, 15, 30, 15),
+        ["42085-rebirth.mod"] = (75, 20, 40, 10),
+        ["42088-rebirth.mod"] = (80, 20, 40, 10),
+        ["42097-rebirth.mod"] = (60, 15, 40, 10),
+        ["42264-gamedata.base"] = (50, 10, 40, 10),
+        ["48671-rebirth.mod"] = (75, 25, 40, 25),
+        ["48708-rebirth.mod"] = (75, 20, 40, 10),
+        ["48743-Dialogue.mod"] = (55, 20, 40, 10),
+        ["48753-Dialogue.mod"] = (50, 20, 40, 10),
+        ["48760-Dialogue.mod"] = (50, 20, 40, 10),
+        ["48791-Dialogue.mod"] = (50, 20, 40, 10),
+        ["48814-Dialogue.mod"] = (50, 20, 40, 10),
+        ["49356-rebirth.mod"] = (90, 10, 44, 22),
+        ["49377-rebirth.mod"] = (60, 15, 40, 10),
+        ["5007591-Holy Order of Chitrin.mod"] = (90, 10, 40, 10),
+        ["5008655-HTDEnforcers.mod"] = (75, 20, 40, 10),
+        ["5008721-Kaizo.mod"] = (55, 20, 40, 10),
+        ["5022175-Universal Wasteland Expansion.mod"] = (70, 25, 40, 10),
+        ["5028502-Universal Wasteland Expansion.mod"] = (70, 25, 40, 10),
+        ["5028503-Universal Wasteland Expansion.mod"] = (70, 25, 40, 10),
+        ["5031158-Universal Wasteland Expansion.mod"] = (75, 25, 40, 10),
+        ["5031184-Universal Wasteland Expansion.mod"] = (70, 25, 40, 10),
+        ["5031428-Universal Wasteland Expansion.mod"] = (65, 20, 40, 10),
+        ["5033966-Universal Wasteland Expansion.mod"] = (70, 25, 40, 10),
+        ["5034100-Universal Wasteland Expansion.mod"] = (90, 10, 40, 10),
+        ["5034101-Universal Wasteland Expansion.mod"] = (75, 25, 40, 10),
+        ["50358-rebirth.mod"] = (70, 25, 40, 10),
+        ["5035866-Universal Wasteland Expansion.mod"] = (75, 20, 40, 10),
+        ["5037186-Universal Wasteland Expansion.mod"] = (75, 20, 40, 10),
+        ["5039229-Universal Wasteland Expansion.mod"] = (90, 10, 40, 10),
+        ["5039631-Universal Wasteland Expansion.mod"] = (90, 10, 40, 10),
+        ["5039654-Universal Wasteland Expansion.mod"] = (90, 10, 40, 10),
+        ["5039655-Universal Wasteland Expansion.mod"] = (90, 10, 40, 10),
+        ["5060742-Universal Wasteland Expansion.mod"] = (70, 25, 40, 10),
+        ["5062129-Universal Wasteland Expansion.mod"] = (80, 20, 40, 10),
+        ["5066146-Universal Wasteland Expansion.mod"] = (75, 25, 40, 10),
+        ["5066880-Universal Wasteland Expansion.mod"] = (70, 25, 40, 10),
+        ["513-gamedata.base"] = (60, 15, 40, 10),
+        ["51331-rebirth.mod"] = (85, 15, 40, 10),
+        ["51646-Dialogue.mod"] = (40, 10, 20, 10),
+        ["51707-rebirth.mod"] = (70, 25, 40, 10),
+        ["54297-rebirth.mod"] = (65, 20, 20, 10),
+        ["54587-rebirth.mod"] = (70, 25, 40, 10),
+        ["55101-rebirth.mod"] = (65, 20, 25, 10),
+        ["56108-rebirth.mod"] = (75, 20, 40, 10),
+        ["56777-Dialogue.mod"] = (70, 25, 40, 10),
+        ["57737-rebirth.mod"] = (65, 20, 55, 10),
+        ["58229-Dialogue.mod"] = (70, 25, 60, 10),
+        ["62792-rebirth.mod"] = (65, 20, 40, 10),
+        ["62805-rebirth.mod"] = (70, 25, 40, 10),
+        ["62806-rebirth.mod"] = (65, 20, 40, 10),
+        ["63028-Dialogue.mod"] = (65, 20, 44, 15),
+        ["65955726-Kenshi Ultimate Overhaul.mod"] = (80, 25, 40, 10),
+        ["66292-rebirth.mod"] = (65, 20, 40, 10),
+        ["67313658-Kenshi Ultimate Overhaul.mod"] = (60, 15, 40, 10),
+        ["96261-rebirth.mod"] = (65, 20, 30, 10),
+        ["97613-rebirth.mod"] = (65, 20, 40, 10),
+        ["defaultEmpireFactionSID"] = (70, 25, 30, 10),
+    };
 
     /// <summary>The larger item storages: what "None for storage" frees.</summary>
     internal static readonly HashSet<string> Storage = new(StringComparer.Ordinal)
@@ -145,7 +253,7 @@ static class UweEase
     /// <summary>Takes the settings and hooks the readers. A reader is hooked only for a choice that is on.</summary>
     internal static string Install(Harmony harmony, GameDatabase db, Options o)
     {
-        (SmithBenches, BaseCopper, Books) = (false, false, BooksUwe);
+        (SmithBenches, BaseCopper, BaseLocks, BaseLoot, Books) = (false, false, false, false, BooksUwe);
         if (db.Find(Marker) is null) return "none (no UWE)";
         uweCopper = Math.Abs((db.Find(CopperMine)?.GetFloat("production mult") ?? 0) - UweCopperRate) < 0.01f;
         var on = new List<string>();
@@ -162,6 +270,19 @@ static class UweEase
             Hook(harmony, typeof(ResearchData), nameof(ResearchData.From), nameof(Research));
             Books = o.AncientBooks;
             on.Add($"ancient science books: {Books}");
+        }
+        if (o.BaseLocks)
+        {
+            harmony.Patch(AccessTools.Method(typeof(FixtureRegistry), nameof(FixtureRegistry.RollLevel)) ?? throw new MissingMethodException(nameof(FixtureRegistry), nameof(FixtureRegistry.RollLevel)),
+                prefix: new HarmonyMethod(typeof(UweEase), nameof(Lock)));
+            BaseLocks = true;
+            on.Add("locks as in the base game");
+        }
+        if (o.BaseLoot)
+        {
+            Hook(harmony, typeof(PriceConstants), nameof(PriceConstants.From), nameof(Loot));
+            BaseLoot = true;
+            on.Add("looted and stolen goods sell as in the base game");
         }
         return on.Count > 0 ? string.Join("; ", on) : "all as UWE";
     }
@@ -181,6 +302,21 @@ static class UweEase
     static void Prices(TradeCulture? __result)
     {
         if (BaseCopper && __result?.Prices is Dictionary<string, float> prices && prices.TryGetValue(Copper, out float p) && p < 1) prices[Copper] = 1;
+    }
+
+    /// <summary>A lock made for a people whose lock level is still UWE's rolls with the base game's.</summary>
+    static void Lock(ref FactionData? faction)
+    {
+        if (BaseLocks && faction is { } f && Locks.TryGetValue(f.Id, out var l) && f.DoorsLockLevel == l.Level && f.LockLevelRandom == l.Random)
+            faction = f with { DoorsLockLevel = l.BaseLevel, LockLevelRandom = l.BaseRandom };
+    }
+
+    /// <summary>The share of the price a looted or stolen thing brings, each only where the overhaul's own value still stands.</summary>
+    static void Loot(ref PriceConstants __result)
+    {
+        if (!BaseLoot) return;
+        if (Math.Abs(__result.LootPriceMult - KuoLoot) < 0.001f) __result = __result with { LootPriceMult = BaseLootMult };
+        if (Math.Abs(__result.LootPriceMultGear - KuoLootGear) < 0.001f) __result = __result with { LootPriceMultGear = BaseLootGear };
     }
 
     static void Research(ref ResearchData __result)

@@ -53,6 +53,7 @@ static class Program
             "diplomats" => DiplomatRun.Run(args.Skip(1).ToArray()),
             "townload" => TownLoadRun.Run(args.Skip(1).ToArray()),
             "gear" => GearRun.Run(args.Skip(1).ToArray()),
+            "drift" => DriftRun.Run(args.Skip(1).ToArray()),
             "ease" => EaseRun.Run(args.Skip(1).ToArray()),
             "rescue" => JailRun.Rescue(args.Skip(1).ToArray()),
             "outlaws" => Outlaws.Run(args.Skip(1).ToArray()),

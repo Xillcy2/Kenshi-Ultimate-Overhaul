@@ -732,7 +732,12 @@ sealed class Facts
     /// <summary>Problems found reading (shown on the F10 row and logged once).</summary>
     internal List<string> Problems { get; } = [];
 
-    internal string FactionName(string? id) => id is not null && File.Factions.TryGetValue(id, out var n) ? n : id is null ? "no one" : id;
+    internal string FactionName(string? id) => id is not null && File.Factions.TryGetValue(id, out var n) ? n : id is null ? "no one" : TownKeep.NameOf(id) ?? id;
+
+    /// <summary>Who holds the town with <paramref name="record"/> in place. (3.15.0) A version another mod gave it is held by the people that version names:
+    /// before, it was told (and besieged) as if the town's first people still held it.</summary>
+    internal Holding HoldingOf(TownFact town, string record) =>
+        Holdings.TryGetValue(town.Town, out var map) && map.TryGetValue(record, out var h) ? h : new(TownKeep.HolderOf(record) ?? town.Faction, "normal");
 
     internal static Facts From(FactsFile f, Func<string, bool>? exists = null)
     {

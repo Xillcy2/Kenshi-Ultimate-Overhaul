@@ -55,6 +55,35 @@ static class EaseRun
         List<string> Research(Shot s) => uwe.Research.Values.Where(r => Cost(r) != Cost(s.Research[r.Id])).Select(r => r.Id).ToList();
         List<(string, string)> Prices(Shot s) => uwe.Prices.SelectMany(c => c.Value.Where(p => s.Prices[c.Key][p.Key] != p.Value).Select(p => (c.Key, p.Key))).ToList();
 
+        // (3.15.0) locks and loot
+        var peoples = db.OfType(FcsRecordType.Faction).Select(FactionData.From).ToList();
+        int[] Rolls() => [.. peoples.SelectMany(f => Enumerable.Range(0, 40).Select(i => Meitou.Simulation.Locks.FixtureRegistry.RollLevel(7, "chest" + i, f, 0, false)))];
+        double Mean(int[] r, string id) { int k = peoples.FindIndex(f => f.Id == id); return k < 0 ? -1 : r.Skip(k * 40).Take(40).Average(); }
+        PriceConstants Sell() => PriceConstants.FromDatabase(db);
+        var (locks0, sell0) = (Rolls(), Sell());
+        (int[], PriceConstants) Theft(Action<Options> set)
+        {
+            var o = new Options(); set(o);
+            UweEase.Install(harmony, db, o);
+            try { return (Rolls(), Sell()); } finally { harmony.UnpatchAll(harmony.Id); UweEase.Install(harmony, db, new Options()); }
+        }
+        var (locksOff, sellOff) = Theft(_ => { });
+        Line(locksOff.SequenceEqual(locks0) && sellOff == sell0, "locks and loot, settings off: nothing differs");
+        var (locksOn, sellL) = Theft(o => o.BaseLocks = true);
+        var (locksP, sellOn) = Theft(o => o.BaseLoot = true);
+        if (db.Find(UweEase.Marker) is null) Line(locksOn.SequenceEqual(locks0) && sellOn == sell0, "  without UWE they do nothing");
+        else
+        {
+            const string UC = "defaultEmpireFactionSID", HN = "1083-gamedata.base";
+            Line(Mean(locks0, UC) > 60 && Mean(locksOn, UC) is > 20 and < 45 && Mean(locksOn, HN) < 35, $"locks: a United Cities chest rolls {Mean(locks0, UC):0} on average with UWE, {Mean(locksOn, UC):0} with the setting; the Holy Nation {Mean(locks0, HN):0} and {Mean(locksOn, HN):0}");
+            var stale = UweEase.Locks.Where(l => peoples.FirstOrDefault(f => f.Id == l.Key) is not { } f || f.DoorsLockLevel != l.Value.Level || f.LockLevelRandom != l.Value.Random).Select(l => l.Key).ToList();
+            Line(stale.Count == 0, $"  every one of the {UweEase.Locks.Count} peoples in the list has the lock level the list says ({string.Join(", ", stale)})");
+            bool rest = Enumerable.Range(0, peoples.Count).Where(k => !UweEase.Locks.ContainsKey(peoples[k].Id)).All(k => locksOn.AsSpan(k * 40, 40).SequenceEqual(locks0.AsSpan(k * 40, 40)));
+            Line(rest && sellL == sell0, $"  the other {peoples.Count - UweEase.Locks.Count} peoples' locks and every price as before");
+            Line(sellOn.LootPriceMult == 0.5f && sellOn.LootPriceMultGear == 0.25f && sellOn with { LootPriceMult = sell0.LootPriceMult, LootPriceMultGear = sell0.LootPriceMultGear } == sell0 && locksP.SequenceEqual(locks0),
+                $"loot: {sell0.LootPriceMult:0.##} and {sell0.LootPriceMultGear:0.##} of the price become 0.5 and 0.25, and nothing else");
+        }
+
         // the rescue raids read from this edition's data
         var rescues = RescueGate.Read(db);
         Line(rescues.Count > 0 && rescues.Values.All(l => db.Find(l) is { Type: FcsRecordType.Character }), $"rescue raids: {rescues.Count}, each with its leader");

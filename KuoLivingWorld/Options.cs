@@ -167,6 +167,19 @@ sealed class Options
     [Setting("Towns change hands cleanly", Hint = "When an overhaul town changes hands, the people of its former holder leave with it (as after a load), so the two do not fight there for good. Off: they stay (the game's own rule).")]
     public bool FreshTowns { get; set; } = true;
 
+    // (3.15.0, a player report: "i killed the meat lord on the spot and captured it, yet it turned into cannibals remnant's town")
+    [Setting("Taken towns stay taken", Hint = "A town you or a nation has taken keeps its new owner when another mod (such as Reactive World) has a version of its own for that town. A town already lost that way comes back when its area next loads. Off: the other mod may turn it.")]
+    public bool TakenStays { get; set; } = true;
+
+    // (3.15.0, a player report: "the cannibal towns don't revert until you get ALL their bounties, have to behead each faction")
+    [Setting("Cannibal tribes take over each other's towns", Hint = "When a cannibal tribe loses its lord, the next tribe whose lord still lives moves into its towns, so the north is free only once every lord is gone. Off: a tribe's towns are free as soon as its own lord is gone (a village with a second lord of its own, once both are).",
+        VisibleWhen = nameof(UweShown))]
+    public bool TribesInherit { get; set; } = true;
+
+    // (3.15.0, a player report: "Kral's Chosen fights the Tech Hunters, then anyone in the Drifters faction is also instantly an enemy")
+    [Setting("Drifters keep out of feuds", Hint = "The Drifters' standing with other peoples never changes because of a fight between them, and Drifters start no fights with peoples they are not at odds with. A standing already spoiled is put right when you load. Your own standing changes as always. Off: one Drifter's fight makes every Drifter an enemy.")]
+    public bool DriftersNeutral { get; set; } = true;
+
     // (2.1.2, a player report) towns 2.1.1 and earlier emptied
     // (KUO Standalone) shown only while the edition needs the repair (RepairTownsShown): never on KUO Standalone's page
     [Setting("Repair towns emptied by older versions", Hint = "In a save made before 2.1.2, a town that lost its shopkeepers, barmen or guards to the overhaul (or whose bar or house one of the overhaul's people had taken) is made afresh the first time it loads. Off: such towns stay as the save has them.",
@@ -189,6 +202,15 @@ sealed class Options
     [Setting("Ancient science books in UWE's research", Hint = "None for storage: the larger item storages cost only ordinary books. None up to tech level 3: neither does UWE's other early research. Half as many: that, and UWE's later research asks for half its ancient books. The base game's research keeps its cost. Restart the game to apply.",
         Options = [UweEase.BooksUwe, UweEase.BooksStorage, UweEase.BooksEarly, UweEase.BooksFewer], SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
     public string AncientBooks { get; set; } = UweEase.BooksUwe;
+
+    // (3.15.0, Discord: "Including the stealing nerf?")
+    [Setting("Locks as in the base game", Hint = "Doors, chests and cages lock as hard as each people's do in the base game (UWE: much harder, 70 instead of 40 in the United Cities). The barrels and shelves UWE locks stay locked, but easy. Locks already in your save keep their level. Restart the game to apply.",
+        SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
+    public bool BaseLocks { get; set; }
+
+    [Setting("Loot sells as in the base game", Hint = "Looted and stolen goods bring half their price and looted gear a quarter, as in the base game. Off: the overhaul's 40% and 15%, which is already more than UWE pays. Restart the game to apply.",
+        SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
+    public bool BaseLoot { get; set; }
 
     [Setting("Pay and tribute", Hint = "Times the overhaul's pay, purses and tribute (and your own power's tribute).", Min = 0f, Max = 4f, Step = 0.25f)]
     public float PayMultiplier { get; set; } = 1f;
