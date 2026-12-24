@@ -155,7 +155,7 @@ sealed class Assault
 /// </summary>
 sealed partial class Warfare
 {
-    internal const int SaveVersion = 8;
+    internal const int SaveVersion = 9;
     readonly Facts facts;
     readonly Chronicle chronicle;
     readonly Func<Options> options;
@@ -509,6 +509,7 @@ sealed partial class Warfare
         BreakOut(g);
         Abandon(g);
         EndHeldAgain(g);
+        SearchHomes(g, day, o);
         Heal(day);
         HandDaily(g, day, o);
         int stray = g.EndStrays(facts.WarCampaignIds, [.. assaults.Select(a => (a.Faction, a.Id))]);
@@ -573,23 +574,20 @@ sealed partial class Warfare
     }
 
     /// <summary>
-    /// A nation marches on a day any of its wars' rolls passes (each war rolled with its own chance), and then storms the nearest town it can take from
-    /// any nation it is at war with (no truce, a chance above 0) at the odds its posture asks; when there is none, it raids the nearest town of an enemy
-    /// it can plunder (with skirmishes on). The front moves from neighbour to neighbour whatever order the wars are listed in. (1.0.1 took the first war
-    /// whose roll passed and that war's nearest town, so the Holy Nation marched past The Hub, 1.2 km from its outpost Busted Nail, to the Shek's Squin
-    /// 2.4 km away.)
+    /// Only fronts passing their own daily roll can supply a siege or raid target.
+    /// Keep the existing focus, distance and town tie-breaks among successful fronts.
     /// </summary>
     void TryAssault(IWar g, string nation, int day, Options o)
     {
-        bool march = false;
+        HashSet<int>? fronts = null;
         foreach (var (i, w) in WarsOf(nation))
         {
             if (Resting(i) || Regrouping(i, nation, day)) continue;
             double chance = Math.Clamp(w.Chance * o.WarIntensity, 0, 1);
             ulong key = Rng.StableHash(nation) ^ ((ulong)(uint)day << 20) ^ ((ulong)(uint)i << 48) ^ 0xA55A17u;
-            if (g.Roll(key) < chance) { march = true; break; }
+            if (g.Roll(key) < chance) (fronts ??= []).Add(i);
         }
-        if (!march) return;
+        if (fronts is null) return;
         var origins = Origins(g, nation);
         if (origins.Count == 0) return;
         int army = Army(g, nation, o);
@@ -598,7 +596,7 @@ sealed partial class Warfare
         (int Site, string Faction, bool Retake, float D, string Town, string Enemy, int Staging, int Army, int War)? best = null;
         foreach (var (i, w) in WarsOf(nation))
         {
-            if (Resting(i) || Regrouping(i, nation, day) || w.Chance * o.WarIntensity <= 0) continue;
+            if (!fronts.Contains(i)) continue;
             string enemy = Other(w, nation);
             int force = InForce(i, nation) ? InForceArmy(army) : army;     // (3.7.0) the siege after a regroup marches in force
             if (PickSiege(g, nation, enemy, origins, force, o) is not { } t) continue;
@@ -618,7 +616,7 @@ sealed partial class Warfare
         int band = RaidBand(army);
         foreach (var (i, w) in WarsOf(nation))
         {
-            if (Resting(i) || Regrouping(i, nation, day) || w.Chance * o.WarIntensity <= 0) continue;
+            if (!fronts.Contains(i)) continue;
             string enemy = Other(w, nation);
             if (PickRaid(g, nation, enemy, origins, band, o) is not { } t) continue;
             if (raid is null || Before(enemy == focus, t.D, t.Town, raid.Value.Enemy == focus, raid.Value.D, raid.Value.Town))
@@ -656,7 +654,7 @@ sealed partial class Warfare
         if (LastTownKept(g, enemy)) return null;
         foreach (int s in chronicle.Tracked)
         {
-            if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy) continue;
+            if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy || !CanTarget(nation, enemy, town)) continue;
             string? faction = null;
             bool retake = false;
             if (OwnNation(town.Town) == nation)
@@ -692,7 +690,7 @@ sealed partial class Warfare
         (int Site, float D, string Town, int Staging)? best = null;
         foreach (int s in chronicle.Tracked)
         {
-            if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy) continue;
+            if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy || !CanTarget(nation, enemy, town)) continue;
             var (d, staging) = Nearest(origins, XZ(g.SitePosition(s)));
             if (d > reach2) continue;
             if (Odds(band * PlanScale(g, o) * Prowess(nation, o), RaidGuard(g, town.Town, s, enemy, o)) < minOdds) continue;   // (3.11.0) a city: its outskirts
@@ -744,6 +742,7 @@ sealed partial class Warfare
         bool called = false, string joins = "", bool inForce = false, string answers = "", bool defending = false)
     {
         var town = chronicle.Town(site)!;
+        if (kind != OpKind.Relief && !CanTarget(nation, enemy, town)) return "the route to the stronghold is unknown";
         if (CampaignFor(faction, nation) is not { } camp)
         {
             if (!called) nextAssaultDay[nation] = day + 1;
@@ -834,6 +833,7 @@ sealed partial class Warfare
         {
             if (chronicle.Town(s) is not { } t || HolderNation(g, s) != enemy) continue;
             var (d, staging) = Nearest(origins, XZ(g.SitePosition(s)));
+            if (t.Concealed && OwnNation(t.Town) == enemy && Knowledge(nation, t.Town) < Lead) continue;
             if (d <= reach2) near.Add((d, s, t.Town, staging));
         }
         near.Sort((a, b) => a.D != b.D ? a.D.CompareTo(b.D) : string.CompareOrdinal(a.Town, b.Town));
@@ -846,19 +846,22 @@ sealed partial class Warfare
         int men = lo + Math.Min(hi - lo, (int)(g.Roll(key ^ 0x3E40u) * (hi - lo + 1)));
         int band = AmbushBand(Army(g, nation, o));
         double p = Odds(band * Math.Max(1, S.AmbushEdge) * Prowess(nation, o), men * Prowess(enemy, o));
-        string town = chronicle.Town(at.Site)?.Name ?? at.Town;
+        bool concealed = Knowledge(nation, at.Town) < Confirmed && OwnNation(at.Town) == enemy;
+        string town = concealed ? "the frontier" : chronicle.Town(at.Site)?.Name ?? at.Town;
+        int reportSite = concealed ? -1 : at.Site;
         string what = caravan ? e?.Caravan ?? "caravan" : e?.Patrol ?? "patrol";
         string from = StagingWords(at.Staging);
         string who = from.Length > 0 ? Lower(NationName(nation)) : NationName(nation);
         if (g.Roll(key ^ 0xA7B5u) < p)
         {
             ambushes++;
+            if (concealed) Learn(nation, enemy, at.Town, 6, "Patrol reports");
             AddLoss(g, enemy, men);
             var cur = pressure.GetValueOrDefault(at.Town);
             pressure[at.Town] = (Math.Min(Math.Max(1, S.PressureMax), cur.Points + 1), day);
             chronicle.Tell(NewsKind.Skirmish, caravan
                 ? $"{from}{who} fall on {A(what)} on the roads near {town}: its {men} guards are cut down and the goods carried off."
-                : $"{from}{who} ambush {A(what)} near {town}: {men} of {NationName(enemy)} fall.", at.Site);
+                : $"{from}{who} ambush {A(what)} near {town}: {men} of {NationName(enemy)} fall.", reportSite);
         }
         else
         {
@@ -866,7 +869,7 @@ sealed partial class Warfare
             AddLoss(g, nation, Math.Ceiling(band / 2.0));
             chronicle.Tell(NewsKind.Skirmish, Sentence(caravan
                 ? $"{from}an ambush of {Lower(NationName(nation))} on {A(what)} near {town} fails: the guards drive them off."
-                : $"{from}an ambush of {Lower(NationName(nation))} near {town} goes wrong: the {what} drives them off."), at.Site);
+                : $"{from}an ambush of {Lower(NationName(nation))} near {town} goes wrong: the {what} drives them off."), reportSite);
         }
     }
 
@@ -1049,6 +1052,8 @@ sealed partial class Warfare
     void Finish(IWar g, Assault a, int site, bool victory, bool endEngine, string? why)
     {
         if (!assaults.Remove(a)) return;          // ended already (a joint march ends with its siege)
+        if (!victory && a.Kind is (OpKind.Raid or OpKind.Siege) && (a.Broken || a.AtTarget >= 0))
+            TraceAttack(g, a.Enemy, a.Nation);
         AidFinished(g, a);                         // (3.9.0) the enemy still answers a strike of a common cause for a while
         if (a.Broken && a.PlayerFought && a.AtTarget < 0) breaks++;     // (1.3.0) a march the player fought, broken on the road
         if (endEngine) g.EndAssault(a.Faction, a.Id, victory, quiet: a.Kind is OpKind.Raid or OpKind.Support or OpKind.Relief);
@@ -1428,6 +1433,11 @@ sealed partial class Warfare
             MusterHash(ref h);       // (3.10.0) only with a [muster] or [sortie] in the facts: without, the hash KUO 3.9.1 gives
             SortieHash(ref h);
         }
+        if (reports.Count > 0)
+        {
+            h.Add(reports.Count);
+            foreach (var (key, value) in reports) { h.Add(Rng.StableHash(key)); h.Add(value); }
+        }
         if (HasWaiting)
         {
             // (Task 5.3) only with a waiting war in the facts: the normal KUO's hash stays as it was
@@ -1439,7 +1449,7 @@ sealed partial class Warfare
     internal void Write(BinaryWriter w)
     {
         // (3.10.0) version 7 only with musters or ambushes in the facts (the normal KUO's); without (KUO Standalone's), byte for byte version 6
-        w.Write(FieldOrdersSaved ? SaveVersion : 6);
+        w.Write(reports.Count > 0 ? SaveVersion : FieldOrdersSaved ? 8 : 6);
         w.Write(declared);
         w.Write(won);
         w.Write(lost);
@@ -1481,6 +1491,7 @@ sealed partial class Warfare
         foreach (var (k, d) in askedOn) { w.Write(k); w.Write(d); }
         // version 6 (3.9.0): common causes
         AidWrite(w);
+        if (reports.Count > 0) { WriteReports(w); w.Write(FieldOrdersSaved); }
         // version 7 (3.10.0): musters and the ambushes the player lays
         if (FieldOrdersSaved)
         {
@@ -1581,9 +1592,18 @@ sealed partial class Warfare
             for (int n = r.ReadInt32(); n > 0; n--) askedOn[r.ReadString()] = r.ReadInt32();
         }
         AidRead(r, v);
+        ReadReports(r, v);
+        bool legacyOrders = v < 9;
+        if (!legacyOrders && !r.ReadBoolean()) v = 6;
         MusterRead(r, v);        // (3.10.0) version 7; older blocks start them empty
         SortieRead(r, v);
         MusterCauseRead(r, v);   // (3.10.5) version 8
+        if (legacyOrders)
+        {
+            // Pre-intelligence saves already gave the troops these destinations.
+            foreach (var order in musters) RememberOrder(order.Nation, order.Town);
+            if (sortie is { } mission) RememberOrder(mission.Nation, mission.Town);
+        }
         if (ReadBrokenOut(r) is { } waiting) return waiting;      // (Task 5.3) after every versioned part
         // The engine does not save a campaign's phase timer: an assault at the walls lays its siege again from the load.
         foreach (var a in assaults) { a.AtTarget = -1; a.LastLook = -1; }

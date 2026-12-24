@@ -15,13 +15,17 @@ internal sealed class FactionChoices {
     public int Patrol { get; set; }
     public int Caravan { get; set; }
     public List<string> Enemies { get; set; } = new() { "holy-nation" };
+    // KUO 3.13.5: the race and gear of the people the power makes (Loadouts; 0 = as before, so saves without them change nothing)
+    public int Race { get; set; }
+    public int TownGear { get; set; }
+    public int ArmyGear { get; set; }
 
     /// <summary>The typed name when it is usable (<see cref="Names.Problem"/> finds nothing wrong), else "" (nothing to found under yet).
     /// Since 0.3.0 the typed name is the only name; <see cref="NameIndex"/> is kept only so saves made under a preset name still load with it.</summary>
     public string DisplayName { get { var c = Names.Clean(CustomName); return c.Length > 0 && Names.Problem(c) == null ? c : ""; } }
     public bool NameOk => DisplayName.Length > 0;
     public string ShortName { get { var n = DisplayName; return n.StartsWith("The ", StringComparison.OrdinalIgnoreCase) ? n[4..] : n; } }
-    public FactionChoices Copy() => new() { Founded = Founded, NameIndex = NameIndex, CustomName = CustomName, Colour = Colour, Colour2 = Colour2, Doctrine = Doctrine, Patrol = Patrol, Caravan = Caravan, Enemies = new(Enemies) };
+    public FactionChoices Copy() => new() { Founded = Founded, NameIndex = NameIndex, CustomName = CustomName, Colour = Colour, Colour2 = Colour2, Doctrine = Doctrine, Patrol = Patrol, Caravan = Caravan, Enemies = new(Enemies), Race = Race, TownGear = TownGear, ArmyGear = ArmyGear };
 }
 
 /// <summary>Rules for a typed faction name. The name ends up in KUO's Chronicle lines (MyGUI text, where '#' starts a colour code), in town names
@@ -107,7 +111,8 @@ internal static class Faction {
     static FactionChoices Clamp(FactionChoices c) {
         c.NameIndex = Math.Clamp(c.NameIndex, 0, LegacyNames.Length - 1); c.Colour = Math.Clamp(c.Colour, 0, Presets.Colours.Length - 1); c.Colour2 = Math.Clamp(c.Colour2, 0, Presets.Colours.Length - 1);
         c.Doctrine = Math.Clamp(c.Doctrine, 0, Presets.Doctrines.Length - 1); c.Patrol = Math.Clamp(c.Patrol, 0, Presets.PatrolStyles.Length - 1);
-        c.Caravan = Math.Clamp(c.Caravan, 0, Presets.CaravanStyles.Length - 1); c.Enemies ??= new(); c.CustomName = Names.Cap(c.CustomName ?? "");
+        c.Caravan = Math.Clamp(c.Caravan, 0, Presets.CaravanStyles.Length - 1); c.Race = Loadouts.Clamp(c.Race, Loadouts.Races.Length); c.TownGear = Loadouts.Clamp(c.TownGear, Loadouts.Gear.Length);
+        c.ArmyGear = Loadouts.Clamp(c.ArmyGear, Loadouts.Gear.Length); c.Enemies ??= new(); c.CustomName = Names.Cap(c.CustomName ?? "");
         // a save from before 0.3.0 founded under a preset name holds only its index: that name becomes the typed one, so the power keeps it
         if (c.Founded && !c.NameOk) c.CustomName = LegacyNames[c.NameIndex];
         return c;

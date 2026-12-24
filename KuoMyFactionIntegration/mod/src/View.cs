@@ -11,9 +11,9 @@ public static class View {
     static bool warned, seen;
     static void Warn(string what, Exception e) { if (warned) return; warned = true; Injector.LogErr($"KuoMyFaction: {what}: {e}"); }
 
-    public static void WindowPostfix(object __instance, UiNode __result, object[] __args) {
+    public static void WindowPostfix(object __instance, UiNode __result, UiRect screen, float s) {
         if (__result == null) return;
-        try { Build(__instance, __result, (UiRect)__args[0], (float)__args[1]); } catch (Exception e) { Warn("could not draw the My Faction tab", e); }
+        try { Build(__instance, __result, screen, s); } catch (Exception e) { Warn("could not draw the My Faction tab", e); }
     }
 
     static void Build(object view, UiNode window, UiRect rect, float s) {
@@ -50,7 +50,8 @@ public static class View {
         float top = y;
         kids.Add(N(lx, y, 190 * s, rh, "muted", UiNodeKind.Label, "Name (type here)", null, "")); kids.Add(NameBox(view, N(vx, y, vw, rh, "button", UiNodeKind.TextBox, d.CustomName, act, "mf:custom"), d.CustomName)); y += rh + gap;
         var nameState = Names.Status(d.CustomName); bool nameOk = d.NameOk;
-        kids.Add(N(lx, y, vx + vw - lx, rh, nameOk ? "muted" : "text", UiNodeKind.Label, nameState, null, "")); y += rh + gap;
+        // (KUO 3.13.5) the name check only while the name is being changed: the row is needed for the race and gear choices
+        if (!(c.Founded && nameOk && d.DisplayName == c.DisplayName)) { kids.Add(N(lx, y, vx + vw - lx, rh, nameOk ? "muted" : "text", UiNodeKind.Label, nameState, null, "")); y += rh + gap; }
         Swatches("Primary: " + Presets.Colours[d.Colour].label, d.Colour, "c1");
         Swatches("Secondary: " + Presets.Colours[d.Colour2].label, d.Colour2, "c2");
         // one row of colour swatches, each a button painted in its colour (its own registered style); the chosen one is marked
@@ -66,8 +67,17 @@ public static class View {
         }
         Row("Army doctrine", Presets.Doctrines[d.Doctrine].label, "doctrine");
         if (d.Doctrine < rv.DoctrineTerms.Count) { kids.Add(N(lx, y, vx + vw - lx, rh, "muted", UiNodeKind.Label, rv.DoctrineTerms[d.Doctrine] + (rv.DoctrineWait.Length > 0 ? "; " + rv.DoctrineWait : ""), null, "")); y += rh + gap; }
-        Row("Patrols are called", d.ShortName + " " + Presets.PatrolStyles[d.Patrol], "patrol");
-        Row("Caravans are called", d.ShortName + " " + Presets.CaravanStyles[d.Caravan], "caravan");
+        // two choices on one row: a label and two half-width buttons
+        void Pair(string label, string a, string verbA, string b, string verbB) {
+            float half = (vw - gap) / 2;
+            kids.Add(N(lx, y, 190 * s, rh, "muted", UiNodeKind.Label, label, null, ""));
+            kids.Add(N(vx, y, half, rh, "button", UiNodeKind.Button, a, act, "mf:" + verbA));
+            kids.Add(N(vx + half + gap, y, half, rh, "button", UiNodeKind.Button, b, act, "mf:" + verbB)); y += rh + gap;
+        }
+        Pair("Patrols / caravans called", Presets.PatrolStyles[d.Patrol], "patrol", Presets.CaravanStyles[d.Caravan], "caravan");
+        // (KUO 3.13.5) a player: "can I choose the race and equipment of my towns' guards and of my armies?" (Loadouts)
+        Row("Your people are", Loadouts.RaceLabel(d.Race), "race");
+        Pair("Gear: towns / armies", Loadouts.GearLabel(d.TownGear), "tgear", Loadouts.GearLabel(d.ArmyGear), "agear");
 
         // (KUO 3.8.0) not founded yet: the two ways in, with what each still needs, in place of the towns
         if (!c.Founded) {
@@ -104,7 +114,7 @@ public static class View {
             kids.Add(N(lx + half + gap, y, half, rh * 1.2f, "tabOn", UiNodeKind.Button, $"Break away as {d.DisplayName}", act, "mf:break"));
         } else kids.Add(N(lx, y, vx + vw - lx, rh * 1.2f, "tabOn", UiNodeKind.Button, confirm, act, "mf:confirm"));
         y += rh * 1.2f + gap;
-        kids.Add(N(lx, y, W - 40 * s, rh, "muted", UiNodeKind.Label, Notice ?? (c.Founded ? "Untick a war to ask for peace. A taken town turns when you next leave its area." : "Your faction stands at 100 with yours. Its towns are its income (Career)."), null, ""));
+        kids.Add(N(lx, y, W - 40 * s, rh, "muted", UiNodeKind.Label, Notice ?? (c.Founded ? "Untick a war to ask for peace. A town turns when you leave its area. Race and gear: new people only." : "Your faction stands at 100 with yours. Its towns are its income (Career)."), null, ""));
     }
 
     /// <summary>A note under the confirm button (why a click did nothing); cleared by the next edit.</summary>
@@ -146,6 +156,9 @@ public static class View {
         return false;
     }
 
+    /// <summary>The next gear choice that can be worn this session (a choice whose template is missing is skipped).</summary>
+    static int NextGear(int i) { for (int k = 0; k < Loadouts.Gear.Length; k++) { i = (i + 1) % Loadouts.Gear.Length; if (Loadouts.GearOffered(i)) return i; } return 0; }
+
     static void Click(string verb, UiActionContext ctx) {
         var d = Faction.Draft;
         if (verb != "confirm" && verb != "break") Notice = null;
@@ -156,6 +169,9 @@ public static class View {
             case "doctrine": d.Doctrine = (d.Doctrine + 1) % Presets.Doctrines.Length; break;
             case "patrol": d.Patrol = (d.Patrol + 1) % Presets.PatrolStyles.Length; break;
             case "caravan": d.Caravan = (d.Caravan + 1) % Presets.CaravanStyles.Length; break;
+            case "race": d.Race = (d.Race + 1) % Loadouts.Races.Length; break;
+            case "tgear": d.TownGear = NextGear(d.TownGear); break;
+            case "agear": d.ArmyGear = NextGear(d.ArmyGear); break;
             case "confirm": case "break": {
                 var clean = Names.Clean(d.CustomName); var problem = clean.Length == 0 ? $"no name typed: at least {Names.Min} characters" : Names.Problem(clean);
                 if (problem != null) { Notice = (Faction.Committed.Founded ? "Not applied: " : "Not founded: ") + "the name is not usable (" + problem + ")."; break; }

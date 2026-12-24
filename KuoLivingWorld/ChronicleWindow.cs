@@ -159,7 +159,7 @@ sealed class ChronicleView(UiRegistration r)
             hudPage = lastModel.Page;
             root.Children.Add(Box(lastModel, s));
         }
-        if (ChronicleState.Open) root.Children.Add(Window(screen, s));
+        if (ChronicleState.Open) root.Children.Add(Window(ctx, screen, s));
         return root;
     }
 
@@ -205,7 +205,7 @@ sealed class ChronicleView(UiRegistration r)
         return panel;
     }
 
-    UiNode Window(UiRect screen, float s)
+    UiNode Window(UiFrameContext ctx, UiRect screen, float s)
     {
         var v = PoliticsSystem.Current?.Chronicle.Published ?? ChronicleViewData.Empty;
         float w = Math.Min(900 * s, screen.Width - 40 * s), h = Math.Min(620 * s, screen.Height - 80 * s);
@@ -224,8 +224,15 @@ sealed class ChronicleView(UiRegistration r)
         win.Children.Add(Node(10 * s, 82 * s, w - 20 * s, 1 * s, Style("line", s)));
         var wv = PoliticsSystem.Current?.WarView ?? WarViewData.Empty;
         careerTab = Math.Clamp(careerTab, 0, CareerTabs.Length - 1);
-        var lines = tab switch { 1 => PowersLines(v), 2 => TownLines(v), 3 => WarLines(wv), 4 => CareerLines(wv, Section(careerTab)), _ => NewsLines(v) };
+        // Match the label scale and subtract both the outer margins and the style's text insets.
+        float textScale = 0.88f * s;
+        float available = Math.Max(1, w - 34 * s - 2);
+        Vector2 Measure(string text) => ctx.Measure(text, TextWrap.Font, textScale);
+        var metrics = tab == 0 ? Measure("AgMW中") : default;
+        if (tab == 0) row = Math.Max(row, MathF.Ceiling(metrics.Y) + 2 * s);
+        var lines = tab switch { 1 => PowersLines(v), 2 => TownLines(v), 3 => WarLines(wv), 4 => CareerLines(wv, Section(careerTab)), _ => NewsLines(v, available, textScale, metrics, Measure) };
         int rowsShown = tab == 4 ? Rows - 1 : Rows;
+        if (tab == 0) rowsShown = NewsRows(h, row, s);
         int pages = Math.Max(1, (lines.Count + rowsShown - 1) / rowsShown);
         page = Math.Min(page, pages - 1);
         float top = 90 * s;
@@ -273,22 +280,70 @@ sealed class ChronicleView(UiRegistration r)
         float by = h - 40 * s;
         win.Children.Add(Node(10 * s, by, 100 * s, 28 * s, Style("button", s), UiNodeKind.Button, "< Newer", actPage, "-1"));
         win.Children.Add(Node(116 * s, by, 100 * s, 28 * s, Style("button", s), UiNodeKind.Button, "Older >", actPage, "1"));
-        win.Children.Add(Node(224 * s, by, w - 234 * s, 28 * s, Style("muted", s), UiNodeKind.Label,
-            $"page {page + 1} of {pages}  -  {v.Leaders} leaders watched, {v.Sites.Count} towns, {v.Clocks} ruins waiting for settlers"));
+        string number = $"page {page + 1} of {pages}";
+        string footer = $"{number}  -  {v.Leaders} leaders watched, {v.Sites.Count} towns, {v.Clocks} ruins waiting for settlers";
+        if (ctx.Measure(footer, TextWrap.Font, 0.82f * s).X > w - 248 * s) footer = number;
+        win.Children.Add(Node(224 * s, by, w - 234 * s, 28 * s, Style("muted", s), UiNodeKind.Label, footer));
         return win;
     }
 
     internal static Vector4 ColourOf(NewsKind kind) => kind == NewsKind.Note ? Ink : NewsInk;
 
-    static List<(string, Vector4?, string)> NewsLines(ChronicleViewData v)
+    internal static int NewsRows(float height, float row, float scale) =>
+        Math.Clamp((int)((height - 134 * scale) / row), 1, Rows);
+
+    // Keep only the current log. Reuse measured reports across frames and new publications.
+    readonly Dictionary<NewsItem, List<string>> newsCache = new();
+    (float Width, float Scale, Vector2 Metrics, string Culture) newsKey;
+
+    internal List<(string, Vector4?, string)> NewsLines(ChronicleViewData v, float width, float scale,
+        Vector2 metrics, Func<string, Vector2> measure)
     {
+        var key = (width, scale, metrics, CultureInfo.CurrentCulture.Name);
+        if (key != newsKey || newsCache.Count > v.News.Count * 2) newsCache.Clear();
+        newsKey = key;
         var list = new List<(string, Vector4?, string)>();
         for (int i = v.News.Count - 1; i >= 0; i--)
         {
             var n = v.News[i];
-            list.Add(($"Day {n.Day}, {n.Hour:00}:00   {n.Text}", ColourOf(n.Kind), "text"));
+            if (!newsCache.TryGetValue(n, out var lines))
+            {
+                float Width(string text) => metrics.X > 0 ? measure(text).X : text.Length * scale * 16 * 0.55f;
+                lines = FitLines($"Day {n.Day}, {n.Hour:00}:00   {n.Text}", width, Width);
+                newsCache[n] = lines;
+            }
+            foreach (string line in lines) list.Add((line, ColourOf(n.Kind), "text"));
         }
         return list;
+    }
+
+    // Break at whitespace where possible. Unlike an ellipsis, a hard break retains the rest
+    // of long names and unspaced translations. Never cut a combined character in two.
+    static List<string> FitLines(string text, float width, Func<string, float> measure)
+    {
+        var result = new List<string>();
+        foreach (var paragraph in text.ReplaceLineEndings("\n").Split('\n'))
+        {
+            string rest = paragraph;
+            while (rest.Length > 0 && measure(rest) > width)
+            {
+                var starts = StringInfo.ParseCombiningCharacters(rest);
+                int lo = 1, hi = starts.Length;
+                while (lo < hi)
+                {
+                    int mid = (lo + hi) / 2;
+                    if (measure(rest[..starts[mid]]) <= width) lo = mid + 1;
+                    else hi = mid;
+                }
+                int end = starts.Length == 1 ? rest.Length : starts[Math.Max(1, lo - 1)];
+                int space = rest.LastIndexOf(' ', Math.Min(end, rest.Length - 1));
+                if (space > 0) end = space;
+                result.Add(rest[..end].TrimEnd());
+                rest = rest[end..].TrimStart();
+            }
+            if (rest.Length > 0 || paragraph.Length == 0) result.Add(rest);
+        }
+        return result;
     }
 
     static List<(string, Vector4?, string)> WarLines(WarViewData v)

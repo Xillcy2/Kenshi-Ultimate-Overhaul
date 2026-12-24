@@ -21,7 +21,7 @@ public sealed class KuoLivingWorldMod : IMod
 
     public void Initialize(ModContext c)
     {
-        ModWindowStyling.MeitouWindowTheme.Install(c, extensionId: "KuoLivingWorld");
+        ModWindowStyling.MeitouWindowTheme.Install(c);
         Context = c;
         string? own = Directory.EnumerateFiles(c.Folder, "*.mod").Select(Path.GetFileName).FirstOrDefault();
         string path = Path.Combine(c.Folder, FactsFile);
@@ -149,6 +149,16 @@ public sealed class KuoLivingWorldMod : IMod
         try { research = ResearchPrereqs.Install(c.Harmony, c.Data); }
         catch (Exception e) { research = $"off ({e.GetType().Name}: {e.Message})"; }
         if (research != "on") c.LogError($"research prerequisites {research}: the game's own research rule is used");
+        // (3.14.0) a rescue raid needs its leader in the player's hands (RescueGate.cs)
+        string rescues;
+        try { rescues = RescueGate.Install(c.Harmony, c.Data); }
+        catch (Exception e) { rescues = $"off ({e.GetType().Name}: {e.Message})"; }
+        if (rescues.StartsWith("off", StringComparison.Ordinal)) c.LogError($"rescue raids {rescues}: a leader you handed over still brings rescues on your base");
+        // (3.14.0) UWE's grind, by the player's choice (UweEase.cs)
+        string grind;
+        try { grind = UweEase.Install(c.Harmony, c.Data, Options.Live); }
+        catch (Exception e) { grind = $"as UWE ({e.GetType().Name}: {e.Message})"; c.LogError($"UWE's grind {grind}"); }
+        c.Log($"rescue raids need their leader held {rescues} ({RescueGate.Leaders.Count}); UWE's grind: {grind}");
         MapLayer.NationColours = facts.File.Nations.SelectMany(n => n.Factions.Select(f => (Name: facts.FactionName(f), n.Colour)))
             .GroupBy(x => x.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => MapLayer.Hex(g.First().Colour), StringComparer.Ordinal);
 

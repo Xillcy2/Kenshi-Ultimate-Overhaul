@@ -24,7 +24,7 @@ static class AidRules
     static JsonElement Rank(string name, int merit) => JsonDocument.Parse($"[\"{name}\", {merit}]").RootElement;
 
     static Facts AidFacts(AidRules0? aid, bool cause, MusterRules? muster = null, AlliesRules? allies = null, CitiesRules? cities = null,
-        SkirmishRules? skirmish = null, double warChance = 0.9)
+        SkirmishRules? skirmish = null, double warChance = 0.9, bool concealedCity = false)
     {
         var a = aid ?? new AidRules0();
         return KuoLivingWorld.Facts.From(new FactsFile
@@ -39,7 +39,7 @@ static class AidRules
             Towns =
             [
                 new TownFact { Town = "S1", Name = "Smallhold", Faction = "SF", Rows = [new RowFact { Record = "S1.held", Name = "Smallhold (held by Big)", Condition = "occupied", Faction = "BF" }] },
-                new TownFact { Town = "B1", Name = "Bigwall", Faction = "BF", Rows = [] },
+                new TownFact { Concealed = concealedCity, Town = "B1", Name = "Bigwall", Faction = "BF", Rows = [] },
                 new TownFact { Town = "B2", Name = "Bigpost", Faction = "BF", Rows = [new RowFact { Record = "B2.held", Name = "Bigpost (held by Third)", Condition = "occupied", Faction = "TF" }] },
                 new TownFact { Town = "T1", Name = "Thirdton", Faction = "TF", Rows = [new RowFact { Record = "T1.held", Name = "Thirdton (held by Big)", Condition = "occupied", Faction = "BF" }] },
             ],
@@ -80,10 +80,10 @@ static class AidRules
     static readonly string[] Records = ["S1", "B1", "B2", "T1"];
 
     internal static Rig Make(Options? o = null, AidRules0? aid = null, double roll = 0.55, bool cause = true, MusterRules? muster = null, string serve = "",
-        float partyX = float.NaN, AlliesRules? allies = null, CitiesRules? cities = null, SkirmishRules? skirmish = null, double warChance = 0.9)
+        float partyX = float.NaN, AlliesRules? allies = null, CitiesRules? cities = null, SkirmishRules? skirmish = null, double warChance = 0.9, bool concealedCity = false)
     {
         var options = o ?? new Options();
-        var facts = AidFacts(aid, cause, muster, allies, cities, skirmish, warChance);
+        var facts = AidFacts(aid, cause, muster, allies, cities, skirmish, warChance, concealedCity);
         var g = new FakeMap(Records, [0, 100000, 150000, 180000], new() { ["S1"] = "CS1", ["B2"] = "CB2", ["T1"] = "CT1" }) { ForceRoll = roll };
         var c = new Chronicle(facts, Records, () => options);
         var (w, k) = PoliticsSystem.Wire(facts, c, () => options);

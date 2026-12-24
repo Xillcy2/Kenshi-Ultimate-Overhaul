@@ -288,15 +288,15 @@ static class WarRulesCheck
 
     static JsonElement Rank(string name, int merit) => JsonDocument.Parse($"[\"{name}\", {merit}]").RootElement;
 
-    internal static Facts Facts(double chance = 1) => KuoLivingWorld.Facts.From(new FactsFile
+    internal static Facts Facts(double chance = 1, bool concealed = false) => KuoLivingWorld.Facts.From(new FactsFile
     {
         Format = FactsFile.ExpectedFormat,
         Factions = new() { ["F1"] = "The Townsfolk", ["F2"] = "The Raiders" },
         Leaders = [new LeaderFact { Id = "L1", Name = "Lord Lantern", Faction = "F1" }, new LeaderFact { Id = "L2", Name = "Chief Cinder", Faction = "F2" }],
         Towns =
         [
-            new TownFact { Town = "T", Name = "Testville", Faction = "F1", Rows = [new RowFact { Record = "T.held", Name = "Testville (held by N2)", Condition = "occupied", Faction = "F2" }] },
-            new TownFact { Town = "E", Name = "Emberhold", Faction = "F2", Rows = [new RowFact { Record = "E.held", Name = "Emberhold (held by N1)", Condition = "occupied", Faction = "F1" }] },
+            new TownFact { Concealed = concealed, Town = "T", Name = "Testville", Faction = "F1", Rows = [new RowFact { Record = "T.held", Name = "Testville (held by N2)", Condition = "occupied", Faction = "F2" }] },
+            new TownFact { Concealed = concealed, Town = "E", Name = "Emberhold", Faction = "F2", Rows = [new RowFact { Record = "E.held", Name = "Emberhold (held by N1)", Condition = "occupied", Faction = "F1" }] },
         ],
         Nations =
         [
@@ -329,10 +329,10 @@ static class WarRulesCheck
         public required Options O;
     }
 
-    static Rig Make(double chance = 1, Options? o = null)
+    static Rig Make(double chance = 1, Options? o = null, bool concealed = false)
     {
         var options = o ?? new Options();
-        var facts = Facts(chance);
+        var facts = Facts(chance, concealed);
         var g = new FakeWar();
         var c = new Chronicle(facts, ["T", "E"], () => options);
         var (w, k) = PoliticsSystem.Wire(facts, c, () => options);
@@ -555,7 +555,7 @@ static class WarRulesCheck
 
     /// <summary>The raid world: the Raiders (Raidhold x 0, 6 squads) against the Villagers (Villa One x 100000, 20 squads, out of reach; Villa Two
     /// x 20000, 2 squads). No conquest rows: nobody can take a town, only raid one.</summary>
-    static MapRig Raids(Options? o = null)
+    static MapRig Raids(Options? o = null, bool hidden = false)
     {
         var options = o ?? new Options();
         var facts = KuoLivingWorld.Facts.From(new FactsFile
@@ -566,7 +566,7 @@ static class WarRulesCheck
             [
                 new TownFact { Town = "R1", Name = "Raidhold", Faction = "RF" },
                 new TownFact { Town = "V1", Name = "Villa One", Faction = "VF" },
-                new TownFact { Town = "V2", Name = "Villa Two", Faction = "VF" },
+                new TownFact { Concealed = hidden, Town = "V2", Name = "Villa Two", Faction = "VF" },
             ],
             Nations =
             [
@@ -1135,8 +1135,67 @@ static class WarRulesCheck
         Check(calm.W.Battles == 0 && calm.G.Camps.All(cp => cp.Phase == 0), "with skirmishes off no march is met in the field");
     }
 
+    static void IntelligenceChecks()
+    {
+        var a = Make(concealed: true);
+        Pass(a, 24 * 10);
+        Check(a.G.Camps.Count == 0 && a.W.CallTargets(a.G, "N1").Count == 0, "leads cannot launch armies or career calls");
+        Check(a.W.Knowledge("N1", "E") is >= 10 and < 30 && a.W.Knowledge("N3", "E") == 0 &&
+              a.W.Knowledge("N2", "E") == 30, "only searchers and the home nation know the route");
+        var leads = a.C.News.Where(n => n.Text.Contains("a lead on")).ToList();
+        Check(leads.Count == 2 && leads.All(n => n.Site == -1 && !n.Text.Contains("Emberhold") && !n.Text.Contains("Testville")),
+            "one unlinked lead per observer without a town name");
+        var b = Make(concealed: true);
+        b.G.GameHours = a.G.GameHours;
+        using var saved = Saved(a);
+        Check(PoliticsSystem.ReadAll(saved, b.C, b.W, b.K).Count == 0 && HashOf(a) == HashOf(b), "intelligence survives a save");
+        Pass(a, 24 * 22);
+        Pass(b, 24 * 22);
+        Check(HashOf(a) == HashOf(b) && a.W.Knowledge("N1", "E") == 30 && a.G.Camps.Count > 0,
+            "offscreen discovery unlocks normal attacks, identically after reload");
+        Check(a.C.News.Count(n => n.Text.Contains("confirmed a route")) == 2, "confirmation is reported once");
+        var legacy = Make();
+        Pass(legacy, 24);
+        using var old = Saved(legacy);
+        var migrated = Make(concealed: true);
+        Check(PoliticsSystem.ReadAll(old, migrated.C, migrated.W, migrated.K).Count == 0 &&
+            migrated.W.Knowledge("N1", "E") == 30, "a march in an older save retains its known destination");
+        var occupied = Make(concealed: true);
+        occupied.G.SetMarker("CE", true);
+        Pass(occupied, 24);
+        occupied.G.SetMarker("CE", false);
+        Pass(occupied, 24);
+        Check(occupied.W.Knowledge("N1", "E") == 30, "a former occupier remembers the home");
+        var idle = Make(chance: 0, concealed: true);
+        Pass(idle, 24 * 35);
+        Check(idle.W.Knowledge("N1", "E") == 0, "inactive wars do not scout");
+        var contact = Raids(hidden: true);
+        contact.G.ForceRoll = 0;
+        Days(contact, 4);
+        Check(contact.G.Camps.All(x => x.Target != 2) && contact.W.Knowledge("raiders", "V2") == 8,
+            "no raid or road contact before a lead");
+        Days(contact, 1);
+        Check(contact.W.Knowledge("raiders", "V2") == 16 && contact.C.News.Any(n => n.Site == -1 && n.Text.Contains("frontier")),
+            "successful ambush adds intelligence without disclosing the target");
+        var baseline = Raids();
+        var variant = Raids(hidden: true);
+        int firstPublic = 0, firstHidden = 0;
+        for (int day = 1; day <= 100; day++)
+        {
+            Days(baseline, 1);
+            Days(variant, 1);
+            if (firstPublic == 0 && baseline.G.Camps.Any(x => x.Target == 2)) firstPublic = day;
+            if (firstHidden == 0 && variant.G.Camps.Any(x => x.Target == 2)) firstHidden = day;
+        }
+        Console.WriteLine($"Intelligence 100 days: first raid {firstPublic} -> {firstHidden}, raids against home {baseline.G.Camps.Count(x => x.Target == 2)} -> {variant.G.Camps.Count(x => x.Target == 2)}");
+        Check(firstPublic > 0 && firstHidden > firstPublic, "concealment delays raids without permanent immunity");
+        var visible = Make();
+        Check(visible.W.CallTargets(visible.G, "N1").Count > 0, "public objectives remain available");
+    }
+
     internal static int Run()
     {
+        IntelligenceChecks();
         // 0. (KUO Standalone, Task 1.9c) every engine member the war layer calls binds on the Meitou this is built against: on Meitou 0.26.3-nightly
         // PopulationSystem.Victory gained a sixth parameter (RaidOutcome), and a lost bind switches every war off at load (KUO 3.7.0's fix)
         Check(WarHooks.Missing() is null, $"the war layer's engine calls all bind on this Meitou (missing: {WarHooks.Missing() ?? "none"})");
@@ -1462,10 +1521,10 @@ static class WarRulesCheck
         Pass(off, 24 * 5);
         Check(off.G.Camps.Count == 0, "with the wars setting off no assault is sent");
 
-        // 11. The front (1.0.2, a player's report: the Holy Nation marched past The Hub, an enemy town 1.2 km from its outpost, to Squin 2.4 km away,
-        // because the war with the Shek is listed first). A nation in two wars marches on its nearest enemy town, whatever order the wars are listed in.
-        var near = Front(firstChance: 1, secondChance: 0.5, roll: 0.75);   // only the first war's roll passes
-        Check(near.Camps.Count >= 1 && near.Camps[0].Target == 2, "a nation in two wars marches on its nearest enemy town, though only the first war rolled");
+        var far = Front(firstChance: 1, secondChance: 0.5, roll: 0.75);
+        Check(far.Camps.Count >= 1 && far.Camps[0].Target == 1, "a nearer failed front cannot take the winning front's march");
+        var near = Front(firstChance: 1, secondChance: 1, roll: 0.75);
+        Check(near.Camps.Count >= 1 && near.Camps[0].Target == 2, "nearest eligible front wins when both pass");
         var dormant = Front(firstChance: 1, secondChance: 0, roll: 0.75);
         Check(dormant.Camps.Count >= 1 && dormant.Camps[0].Target == 1, "a war with no chance is never fought: the march goes to the other war's town");
         var quiet = Front(firstChance: 0.5, secondChance: 0.5, roll: 0.999);

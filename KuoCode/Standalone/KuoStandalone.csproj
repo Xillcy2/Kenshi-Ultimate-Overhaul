@@ -1,12 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- KUO Standalone's MeitouClient code mod (KUO on the base game only). Its entry KuoStandalone.KuoStandaloneMod starts the parts KuoLookalikes and
-       KuoLivingWorld, referenced directly (one build for the newest Meitou: ../Directory.Build.props, net11.0), with no race layer and no My Faction
-       (owner 2026-12-06: My Faction stays out of Standalone). KuoRaces ships because KuoLivingWorld calls its gesture events; nothing starts it.
-       It shares KuoCode's part starter (../PartStarter.cs) and never references KuoCode, KenshiRaces or KuoMyFaction. assemble.py copies the four
-       DLLs (KuoStandalone, KuoLivingWorld, KuoLookalikes, KuoRaces) to an edition's codemod/ and writes meitou.json; build-and-assemble.sh does both. -->
   <PropertyGroup>
+    <DefineConstants>$(DefineConstants);KUO_STANDALONE</DefineConstants>
     <TargetFramework>net11.0</TargetFramework>
-    <Nullable>enable</Nullable>
+    <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AssemblyName>KuoStandalone</AssemblyName>
@@ -14,6 +10,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\PartStarter.cs" />
+    <Compile Include="..\..\KuoMyFactionIntegration\mod\src\*.cs"
+             Exclude="..\..\KuoMyFactionIntegration\mod\src\Towns.g.cs" />
+    <Compile Include="obj/MyFactionTowns.g.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\KuoLookalikes\KuoLookalikes.csproj" />

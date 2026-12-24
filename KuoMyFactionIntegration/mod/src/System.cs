@@ -15,14 +15,17 @@ public sealed record FoundCommand : SimCommand, IPausedCommand {
     public int Patrol { get; init; }
     public int Caravan { get; init; }
     public string Enemies { get; init; } = "";
+    public int Race { get; init; }
+    public int TownGear { get; init; }
+    public int ArmyGear { get; init; }
     /// <summary>(KUO 3.8.0) How a new power is founded: "rise" (an outpost of your own and the charter) or "break" (breaking away from the nation you
     /// serve with your fiefs). Ignored for a power already founded.</summary>
     public string Path { get; init; } = "rise";
 
-    internal static FoundCommand From(FactionChoices d, long tick, string path = "rise") => new() { Tick = tick, NameIndex = d.NameIndex, CustomName = d.CustomName, Colour = d.Colour, Colour2 = d.Colour2, Doctrine = d.Doctrine, Patrol = d.Patrol, Caravan = d.Caravan, Enemies = string.Join(",", d.Enemies), Path = path };
+    internal static FoundCommand From(FactionChoices d, long tick, string path = "rise") => new() { Tick = tick, NameIndex = d.NameIndex, CustomName = d.CustomName, Colour = d.Colour, Colour2 = d.Colour2, Doctrine = d.Doctrine, Patrol = d.Patrol, Caravan = d.Caravan, Enemies = string.Join(",", d.Enemies), Path = path, Race = d.Race, TownGear = d.TownGear, ArmyGear = d.ArmyGear };
 }
 
-internal sealed class MyFactionSystem : ITickSystem, IPausedCommandHandler, IWorldReady, IModSaveData {
+internal sealed class MyFactionSystem : ITickSystem, IPausedCommandHandler, IWorldReady, IModSaveData, ISpawnCustomizer {
     readonly ModContext ctx;
     bool restore;            // set by Ready: KUO's WorldGame only gets the world in KUO's first Inputs, so the restore waits for ours (we run after KUO's)
     public MyFactionSystem(ModContext ctx) { this.ctx = ctx; }
@@ -74,7 +77,7 @@ internal sealed class MyFactionSystem : ITickSystem, IPausedCommandHandler, IWor
             world?.Post($"Name \"{custom}\" not used ({problem}); your power stays {Faction.Committed.DisplayName}.");
             custom = Faction.Committed.CustomName;
         }
-        var c = new FactionChoices { Founded = true, NameIndex = f.NameIndex, CustomName = custom, Colour = f.Colour, Colour2 = f.Colour2, Doctrine = f.Doctrine, Patrol = f.Patrol, Caravan = f.Caravan,
+        var c = new FactionChoices { Founded = true, NameIndex = f.NameIndex, CustomName = custom, Colour = f.Colour, Colour2 = f.Colour2, Doctrine = f.Doctrine, Patrol = f.Patrol, Caravan = f.Caravan, Race = f.Race, TownGear = f.TownGear, ArmyGear = f.ArmyGear,
             Enemies = (f.Enemies ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Distinct().ToList() };
         c = Faction.Deserialise(Faction.Serialise(c));   // clamps every index
         var first = !Faction.Committed.Founded;
@@ -86,7 +89,7 @@ internal sealed class MyFactionSystem : ITickSystem, IPausedCommandHandler, IWor
             var (ok, why) = path == "break" ? (Realm.CanBreakAway().Ok, Realm.CanBreakAway().Why) : Realm.CanRise(world);
             if (!ok) { var msg = "Not founded: " + why + "."; world?.Post(msg); View.Notice = msg; Injector.Log("KuoMyFaction: " + msg); return; }
             how = Realm.Found(path, c.Enemies, world);
-        } else notes = Realm.Update(Faction.Committed, c);
+        } else { notes = Realm.Update(Faction.Committed, c); if (Loadouts.Note(Faction.Committed, c) is { } ln) notes.Add(ln); }
         Faction.Committed = c; Faction.Draft = Faction.Committed.Copy();
         Injector.ApplyChoices(Faction.Committed);
         Relations();
@@ -132,6 +135,9 @@ internal sealed class MyFactionSystem : ITickSystem, IPausedCommandHandler, IWor
         var rank = Bridge.Career.GetMethod("RankIn", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, new[] { typeof(string) }, null)?.Invoke(career, new object[] { Ids.NationKey });
         Injector.Log($"KuoMyFaction: you now rule '{Ids.NationKey}' at rank index {rank} (its towns decide it; KUO's career must be on).");
     }
+
+    /// <summary>(KUO 3.13.5) The race and gear of the power's new people (<see cref="Loadouts"/>).</summary>
+    public SpawnOptions Customize(in SpawnContext context, SpawnOptions current) => Loadouts.Customize(in context, current);
 
     public void Schedule(World world) { }
     public void Think(World world, Partition partition) { }

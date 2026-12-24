@@ -26,7 +26,7 @@ internal static class Injector {
     public static void Apply(object facts) {
         if (tried) return; tried = true;
         try {
-            if (!Known(Ids.Faction)) { Status = "KuoMyFaction.mod is not in the game data: enable it in the mod list, below Kenshi Ultimate Overhaul"; Log("KuoMyFaction: " + Status + ". My Faction stays off."); return; }
+            if (!Known(Ids.Faction)) { Status = "the player faction record is missing from the game data"; Log("KuoMyFaction: " + Status + ". My Faction stays off."); return; }
             var file = Bridge.Get(facts, "File");
             var nations = (IEnumerable)Bridge.Get(file, "Nations");
             if (nations.Cast<object>().Any(n => Str(n, "Key") == Ids.NationKey)) { LiveFacts = facts; Ready = true; Status = "ok"; return; }
@@ -71,7 +71,13 @@ internal static class Injector {
             foreach (var target in Towns) {
                 var cq = Bridge.New(Bridge.ConquestFact);
                 Bridge.Set(cq, "Town", target.Town); Bridge.Set(cq, "Name", target.Name); Bridge.Set(cq, "Nation", Ids.NationKey); Bridge.Set(cq, "Faction", Ids.Faction);
-                Bridge.Set(cq, "Marker", target.Marker); Bridge.Set(cq, "Record", target.Version); Bridge.Set(cq, "Garrison", Ids.Garrison); Bridge.Set(cq, "Order", target.Order); Bridge.Set(cq, "DefenceSquads", target.DefenceSquads);
+                Bridge.Set(cq, "Marker", target.Marker); Bridge.Set(cq, "Record", target.Version); Bridge.Set(cq, "Garrison",
+#if KUO_STANDALONE
+                    target.Version
+#else
+                    Ids.Garrison
+#endif
+                ); Bridge.Set(cq, "Order", target.Order); Bridge.Set(cq, "DefenceSquads", target.DefenceSquads);
                 conquests.Add(cq);
             }
             Bridge.Set(clone, "Conquests", conquests);
@@ -118,6 +124,7 @@ internal static class Injector {
         }
         ((IDictionary<string, string>)Bridge.Get(file, "Factions"))[Ids.Faction] = name;
         GameFactionName(c.Founded ? name : null);
+        Loadouts.Set(c);
         try { FactionColours.Apply(c, Ctx?.Data, Ctx?.Population?.Db); } catch (Exception e) { LogErr("KuoMyFaction: could not write the faction's colours: " + e.Message); }
     }
 

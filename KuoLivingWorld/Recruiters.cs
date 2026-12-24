@@ -1,3 +1,5 @@
+using Meitou.Simulation.Movement;
+using Meitou.Simulation.Factions;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -34,6 +36,9 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
     bool restored;
     Appointment? appointment;
     readonly Dictionary<string, Vector2> savedPositions = new(StringComparer.Ordinal);
+    /// <summary>The town each recruiter walks to (its site index), kept here and saved: the engine clears a loaded platoon's Target every few ticks
+    /// (its package has no mission town), and reading the round back from it sent her to the second stop whenever the player was near.</summary>
+    readonly Dictionary<string, int> headings = new(StringComparer.Ordinal);
     double nextPatrol;
     double nextRedirect;
     (CharacterId Speaker, CharacterId Target, EnlistmentOffer Offer)? pendingOffer;
@@ -287,7 +292,7 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
                     appointment = booking = booking with { Arrived = true };
                     world.Post(Status);
                 }
-                Drive(world, platoon, booking.Destination, booking.Arrived);
+                Drive(world, platoon, booking.Destination, booking.Arrived, called: true);
             }
         }
         if (world.GameHours < nextPatrol) return;
@@ -298,11 +303,11 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
             if (stops.Count < 2) continue;
             var platoon = Find(world, definition.Squad);
             if (platoon is null || platoon.TemplateId == appointment?.Squad) continue;
-            int next = stops.FindIndex(s => s.Site == platoon.Target);
+            int next = stops.FindIndex(s => s.Site == headings.GetValueOrDefault(definition.Squad, platoon.Target));
             if (next < 0) next = 1;
-            if (Vector3.Distance(Position(world, platoon), stops[next].At) <= Arrival)
+            if (Reached(world, platoon, stops[next]))
                 next = (next + 1) % stops.Count;
-            platoon.Target = stops[next].Site;
+            headings[definition.Squad] = platoon.Target = stops[next].Site;
             Drive(world, platoon, stops[next].At, hold: false);
         }
     }
@@ -311,6 +316,9 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
     {
         foreach (var definition in roster.Recruiters)
         {
+            // One a save holds dead (deleted by a fight far away before RecruiterPeace.Judge): nothing may kill a recruiter, and the engine never
+            // makes a dead unique again, so her entry is freed and she is made anew.
+            if (world.Uniques.Find(definition.Character) is { State: UniqueState.Dead, Handle.IsNone: true }) world.Uniques.Return(definition.Character);
             var platoon = Find(world, definition.Squad);
             if (platoon is null && Stops(world, definition) is [var home, ..])
                 platoon = Spawn(world, definition, home);
@@ -341,6 +349,17 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
             stops.Add(new Stop(site, home.Town.Name, Ground(world, ground)));
         }
         return stops;
+    }
+
+    /// <summary>Whether a recruiter has reached a stop of her round: beside it in the world; far from the player, at the town's edge, where the
+    /// engine halts a travelling squad (PopulationSystem.StandIn), 2,500 short of the stop at Squin: she stood there for good.</summary>
+    bool Reached(World world, Platoon platoon, Stop stop)
+    {
+        Vector3 at = Position(world, platoon);
+        if (Vector3.Distance(at, stop.At) <= Arrival) return true;
+        if (platoon.State != PlatoonState.Unloaded) return false;
+        var site = data.Sites[stop.Site];
+        return Vector2.Distance(platoon.Position, new(site.Position.X, site.Position.Z)) <= MathF.Max(site.Town.Radius, 500) + Arrival;
     }
 
     int SiteIndex(string id)
@@ -408,8 +427,13 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
 
     readonly Dictionary<int, (Vector3 Destination, bool Hold, double Retry)> orders = [];
 
-    void Drive(World world, Platoon platoon, Vector3 target, bool hold)
+    void Drive(World world, Platoon platoon, Vector3 target, bool hold, bool called = false)
     {
+        // Off screen the engine walks her to her round's town whatever Point says: a called one is held and sent to the meeting point instead.
+        // The hold isn't saved; this runs every tick of an appointment, so it is taken again after a load.
+        if (platoon.Held != called) PopulationSystem.HoldPlatoon(world, platoon.Id, called);
+        var meeting = new Vector2(target.X, target.Z);
+        if (called && platoon.Held && platoon.ModGoal != meeting) PopulationSystem.SendPlatoon(world, platoon.Id, meeting);
         platoon.Point = new(target.X, target.Z);
         platoon.WaitLeft = hold ? 10000 : 0;
         if (platoon.State != PlatoonState.Loaded || world.Squads.Find(platoon.SquadId) is not { } squad)
@@ -417,6 +441,9 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
             orders.Remove(platoon.Id);
             return;
         }
+        // A called recruiter runs: her package walks, 15 units a second, too slow to come in the two hours an appointment lasts.
+        var speed = called ? SpeedMode.Free : Squad.NoForceSpeed;
+        if (squad.ForceSpeed != speed) squad.ForceSpeed = speed;
         if (orders.TryGetValue(platoon.Id, out var previous) && previous.Destination == target &&
             previous.Hold == hold && (hold || world.GameHours < previous.Retry)) return;
         orders[platoon.Id] = (target, hold, world.GameHours + 0.15);
@@ -448,6 +475,8 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
 
     internal void Hash(ref StateHasher hash)
     {
+        foreach (var definition in roster.Recruiters)
+            hash.Add(headings.GetValueOrDefault(definition.Squad, -1));
         if (appointment is not { } booking) return;
         hash.Add(Rng.StableHash(booking.Squad));
         hash.Add(booking.Caller);
@@ -462,7 +491,7 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
     internal void Write(Stream stream)
     {
         using var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-        writer.Write(2);
+        writer.Write(3);
         writer.Write(savedPositions.Count);
         foreach (var (squad, position) in savedPositions.OrderBy(p => p.Key, StringComparer.Ordinal))
         {
@@ -471,7 +500,18 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
             writer.Write(position.Y);
         }
         writer.Write(appointment is not null);
-        if (appointment is not { } booking) return;
+        if (appointment is { } booking) WriteAppointment(writer, booking);
+        // (version 3) where each is walking, by the town's record: a site's index belongs to one load order
+        writer.Write(headings.Count);
+        foreach (var (squad, site) in headings.OrderBy(h => h.Key, StringComparer.Ordinal))
+        {
+            writer.Write(squad);
+            writer.Write(data.Sites[site].Record.Id);
+        }
+    }
+
+    static void WriteAppointment(BinaryWriter writer, Appointment booking)
+    {
         writer.Write(booking.Squad);
         writer.Write(booking.Caller);
         writer.Write(booking.Destination.X);
@@ -488,8 +528,8 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
         if (stream.Position == stream.Length) return;
         using var reader = new BinaryReader(stream, System.Text.Encoding.UTF8, leaveOpen: true);
         int version = reader.ReadInt32();
-        if (version is not (1 or 2)) return;
-        if (version == 2)
+        if (version is not (1 or 2 or 3)) return;
+        if (version >= 2)
         {
             int count = reader.ReadInt32();
             if (count < 0 || count > roster.Recruiters.Length) throw new InvalidDataException("invalid saved recruiter count");
@@ -501,7 +541,20 @@ sealed class Recruiters(PopulationData data, RecruiterRoster roster)
                     savedPositions[squad] = position;
             }
         }
-        if (!reader.ReadBoolean()) return;
+        if (reader.ReadBoolean()) ReadAppointment(reader);
+        if (version < 3) return;
+        int walking = reader.ReadInt32();
+        if (walking < 0 || walking > roster.Recruiters.Length) throw new InvalidDataException("invalid saved recruiter heading count");
+        for (int i = 0; i < walking; i++)
+        {
+            string squad = reader.ReadString();
+            int site = SiteIndex(reader.ReadString());
+            if (OwnsTemplate(squad) && site >= 0) headings[squad] = site;
+        }
+    }
+
+    void ReadAppointment(BinaryReader reader)
+    {
         var booking = new Appointment(reader.ReadString(), reader.ReadUInt64(),
             new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle()), reader.ReadString(),
             reader.ReadBoolean(), reader.ReadDouble(), reader.ReadBoolean());

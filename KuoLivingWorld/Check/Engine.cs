@@ -51,6 +51,21 @@ static class Engine
         int placedTables = file.Towns.Count(t => placedIds.Contains(t.Town));
         Info($"{placedTables} of {file.Towns.Count} tables are on a placed town ({file.Towns.Count - placedTables} reached only through other records)");
 
+        if (order.TryGetProperty("serviceCheck", out var service))
+        {
+            var o = new Options();
+            var world = NewWorld();
+            var game = new WorldGame(data);
+            game.Use(world);
+            var journal = new Chronicle(facts, [.. data.Sites.Select(site => site.Record.Id)], () => o);
+            journal.Step(game);
+            var career = new Career(facts, journal, () => o);
+            career.Serve(game, service.GetString()!);
+            Line(career.Served == service.GetString(), $"Joined {career.Served} on a fresh world");
+            Line(journal.Published.Sites.Count > 0, $"Chronicle lists {journal.Published.Sites.Count} sites");
+            ChronicleOnRealData(db, data, facts);
+            return fails == 0 ? 0 : 1;
+        }
         Scenarios(order, db, data, facts);
         Recovery(db, data, facts);
         Conquests(db, data, facts);

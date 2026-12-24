@@ -10,7 +10,7 @@ namespace KuoLivingWorld;
 /// The engine asks these filters at every start and every choice of a target, and before every blow or bolt lands (docs/modding.md
 /// "Engagements", "Hits before they land"), so a stray blow raises no alarm, crime or relation change either. No state.
 /// </summary>
-sealed class RecruiterPeace : ITickSystem, ICombatEngageFilter, ICombatHitFilter
+sealed class RecruiterPeace : ITickSystem, ICombatEngageFilter, ICombatHitFilter, IOffscreenFightRule
 {
     /// <summary>The loaded recruiters (<see cref="Recruiters.VisibleHandles"/>: an array replaced, never changed, so any thread may read it).</summary>
     static bool Is(CharacterId id)
@@ -26,6 +26,12 @@ sealed class RecruiterPeace : ITickSystem, ICombatEngageFilter, ICombatHitFilter
     {
         if (Is(hit.Victim)) hit.Cancelled = true;
     }
+
+    /// <summary>Nor off screen: Meitou settles meetings of hostile squads far from the player by strength, and the loser is deleted, its unique
+    /// characters marked dead. A recruiter walks alone, so she lost nearly every one, and a dead unique is never made again.</summary>
+    public OffscreenFightVerdict Judge(World world, Platoon first, Platoon second) =>
+        PoliticsSystem.Current is { } politics && (politics.RecruiterTemplate(first.TemplateId) || politics.RecruiterTemplate(second.TemplateId))
+            ? OffscreenFightVerdict.Skip : OffscreenFightVerdict.Fight;
 
     public void Hash(ref StateHasher hasher) { }
 }

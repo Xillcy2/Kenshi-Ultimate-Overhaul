@@ -223,6 +223,59 @@ static class JailRun
         return (world, loaded);
     }
 
+    /// <summary>
+    /// rescue &lt;order.json&gt; &lt;save&gt; [--leader ..] [--home ..] [--jail ..] [--jailer ..] (3.14.0): the leader's rescue raid, asked of the engine's own gate
+    /// (PopulationSystem.WorldStatesPass) while nobody holds him, while a player character carries him, once he sits in another faction's jail, and in a
+    /// cage of the player's; each with RescueGate's setting on and off. Runs without KUO's code mod: only the gate under test is installed.
+    /// </summary>
+    internal static int Rescue(string[] args)
+    {
+        string Arg(string name, string or) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : or;
+        string leader = Arg("--leader", "2757496-Bele'coz.mod"), homeId = Arg("--home", "2757481-Bele'coz.mod"), jailName = Arg("--jail", "Admag"), jailer = Arg("--jailer", "11624-Dialogue (10).mod");
+        var order = JsonDocument.Parse(File.ReadAllText(args[0])).RootElement;
+        var install = GameInstall.Open(order.GetProperty("install").GetString()!);
+        var lo = LoadOrder.BaseGame(install);
+        lo.Entries.AddRange(order.GetProperty("mods").EnumerateArray().Append(order.GetProperty("kuo"))
+            .Select(m => new LoadOrderEntry(m.GetProperty("name").GetString()!, Path.GetFullPath(m.GetProperty("path").GetString()!))));
+        var setup = Determinism.LoadSetup(install, lo);
+        var mods = ModHost.Load(new ModHostOptions([], setup.Db, setup.Data, () => s_current));
+        int Site(Func<Meitou.Simulation.Population.TownSite, bool> f) => setup.Data.Sites.FirstOrDefault(f)?.Index ?? -1;
+        var ctx = new Ctx(setup, mods, null!, leader, Site(s => s.Record.Id == homeId), Site(s => s.Record.Name == jailName), setup.Data.FactionIndex(jailer));
+        if (ctx.Home < 0 || ctx.Jail < 0 || ctx.JailFaction < 0) { Console.Error.WriteLine($"not found: {ctx.Home} {ctx.Jail} {ctx.JailFaction}"); return 2; }
+        var harmony = new HarmonyLib.Harmony("kuo.check.rescue");
+        Console.WriteLine($"gate      {RescueGate.Install(harmony, setup.Db)}, {RescueGate.Leaders.Count} raids");
+        int failed = 0;
+        void Say(World w, string when, bool on, bool off)
+        {
+            bool Ask(bool setting) { Options.Live.RescuesNeedCaptive = setting; Options.Take(); return EaseRun.GateSays(w, setup.Db, leader); }
+            var e = w.Uniques.Find(leader);
+            bool gotOn = Ask(true), gotOff = Ask(false);
+            bool ok = gotOn == on && gotOff == off;
+            if (!ok) failed++;
+            Console.WriteLine($"{(ok ? "PASS" : "FAIL")}      {when}: rescue may come {gotOn} (setting off: {gotOff}); registry {e?.State}, the player's doing {e?.Player}");
+        }
+        var (w, _) = Open(ctx, SaveGame.Load(SaveFolder.Open(Path.GetFullPath(args[1]))), "rescue");
+        Say(w, "a new day, nobody took him", false, false);
+        CarriedStep = () => { Until(w, 0.2, () => false); Say(w, "carried by a player character", true, true); };
+        try { if (!Capture(ctx, w)) return 1; }
+        finally { CarriedStep = null; }
+        Say(w, "handed to another faction's jail", false, true);
+        // the same cage, now the player's own
+        var lead = Live(w, leader)!.Value;
+        var cage = w.Fixtures.Find(Cold(w, lead)!.InWhat!)!;
+        int owner = cage.Owner;
+        cage.Owner = w.Player.Faction;
+        Say(w, "in a cage the player owns", true, true);
+        cage.Owner = owner;
+        Away(ctx, w);
+        Say(w, "his jail town unloaded", false, true);
+        Console.WriteLine($"{(failed == 0 ? "PASS" : "FAIL")}      rescue raids need their leader held");
+        return failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>Run by <see cref="Capture"/> while the player character carries the leader (the rescue check).</summary>
+    static Action? CarriedStep;
+
     /// <summary>Knocks the leader out at home, a player character picks him up, carries him to the jail town and puts him in a cage of the jailer there.</summary>
     static bool Capture(Ctx ctx, World w)
     {
@@ -233,13 +286,21 @@ static class JailRun
         if (!Until(w, 6, () => Live(w, ctx.Leader) is not null)) { Console.WriteLine("FAIL      the leader never came into the world at home"); Report(ctx, w, "home"); return false; }
         var lead = Live(w, ctx.Leader)!.Value;
         Report(ctx, w, "the leader in the world at home");
-        w.Commands.Enqueue(new DebugKnockOut([lead], 200000) { Tick = w.Tick });
-        Until(w, 0.05, () => false);
-        w.Commands.Enqueue(new DebugTeleport([carrier], Pos(w, lead) + new Vector3(1.5f, 0, 0)) { Tick = w.Tick });
-        Until(w, 0.02, () => false);
+        // (3.14.0) both to an empty stretch of land: at home his guards beat the carrier and carry him off
+        var empty = new Vector3(87500, ctx.Setup.Walk.GroundHeight(87500, -70000), -70000);
+        for (int k = 0; k < 12 && (k == 0 || Cold(w, lead)?.Medical?.Incapacitated != true || Cold(w, carrier)?.Medical?.Incapacitated == true || Vector3.Distance(Pos(w, lead), Pos(w, carrier)) > 10); k++)
+        {
+            w.Commands.Enqueue(new DebugKnockOut([lead], 200000) { Tick = w.Tick });
+            w.Commands.Enqueue(new DebugTeleport([lead], empty) { Tick = w.Tick });
+            Go(ctx, w, people, empty + new Vector3(1.5f, 0, 0));
+            w.Commands.Enqueue(new DebugHeal(people) { Tick = w.Tick });
+            Until(w, 0.02, () => false);
+            Console.WriteLine($"step      try {k + 1}: leader down {Cold(w, lead)?.Medical?.Incapacitated} at {Pos(w, lead)}, carrier down {Cold(w, carrier)?.Medical?.Incapacitated} at {Pos(w, carrier)}");
+        }
         w.Commands.Enqueue(new PickUpOrder([carrier], lead) { Tick = w.Tick });
-        if (!Until(w, 0.5, () => Cold(w, carrier)?.Carrying == lead)) { Console.WriteLine("FAIL      the player character did not pick the leader up"); return false; }
+        if (!Until(w, 0.5, () => Cold(w, carrier)?.Carrying == lead)) { foreach (var m in w.TakeMessages()) Console.WriteLine($"message   {m}"); Console.WriteLine($"FAIL      the player character did not pick the leader up: carrier down {Cold(w, carrier)?.Medical?.Incapacitated}, dead {Cold(w, carrier)?.Medical?.Dead}, at {Pos(w, carrier)}, leader down {Cold(w, lead)?.Medical?.Incapacitated}, at {Pos(w, lead)}"); return false; }
         Console.WriteLine($"step      {Cold(w, carrier)!.Name} carries {Cold(w, lead)!.Name}");
+        CarriedStep?.Invoke();
         // The rest of the player's people stay at home a moment (as a player walks off with the body); then all go to the jail town.
         Go(ctx, w, people, ctx.Setup.Data.Sites[ctx.Jail].Position);
         Until(w, 1, () => false);

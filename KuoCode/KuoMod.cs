@@ -32,6 +32,7 @@ public sealed class KuoMod : IMod, IModDataPhase
             c.Data.Apply(data, "KuoMyFaction.mod");
             playerFactionData = c.Data.Find(id) is not null;
             c.Log($"My Faction: loaded {data.Records.Count} faction and conquest records.");
+            if (playerFactionData) KuoMyFaction.MyFactionMod.EditGearData(c);   // KUO 3.13.5: the gear templates
         }
         catch (Exception e)
         {

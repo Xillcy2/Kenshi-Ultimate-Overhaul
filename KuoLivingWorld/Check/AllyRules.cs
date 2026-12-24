@@ -109,13 +109,17 @@ static class AllyRules
         //    garrison with the walls (raid_defence 0.6 x 20 x 4 x 1.5 = 72 against a band of 8: odds 0.012) would turn every raid away.
         var wide = new SkirmishRules { LevyShare = 0.25, Reach = 200000 };
         var city = new CitiesRules { PlayerChance = 1, PlayerMinOdds = 0.05 };
-        Rig Town(Options? o = null, bool there = true, bool walled = true)
+        Rig Town(Options? o = null, bool there = true, bool walled = true, bool concealed = false)
         {
-            var t = AidRules.Make(o: o, cause: false, skirmish: wide, cities: city, warChance: 0.5);
+            var t = AidRules.Make(o: o, cause: false, skirmish: wide, cities: city, warChance: 0.5, concealedCity: concealed);
             if (walled) t.G.WalledSites.Add(1);
             if (there) t.G.PlayerSite = 1;
             return t;
         }
+        var hidden = Town(concealed: true);
+        Days(hidden, 1);
+        Check(hidden.W.CityRaids == 0 && !News(hidden, "send raiders against Bigwall"),
+            "the player standing in a concealed city does not reveal it to enemies");
         var c1 = Town();
         Days(c1, 1);
         Check(News(c1, "The Third Realm send raiders against Bigwall, held by The Big Realm.") && c1.W.CityRaids == 1,

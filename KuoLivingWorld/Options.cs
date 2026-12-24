@@ -16,6 +16,9 @@ sealed class Options
     [Setting("Political map", Hint = "Colours every overhaul town on the world map by who holds it now, with a tooltip.")]
     public bool PoliticalMap { get; set; } = true;
 
+    [Setting("Meitou UI theme", Hint = "Use Meitou panels, headers and buttons for KUO windows and the Chronicle box. Off keeps the original KUO look. Works with either game interface.")]
+    public bool MeitouTheme { get; set; }
+
     [Setting("Chronicle box", Hint = "Where the chronicle box sits on the play screen. Hidden: no box (the chronicle key below still opens the big window).",
         Options = ["topRight", "topLeft", "bottomLeft", "bottomRight", "hidden"])]
     public string Button { get; set; } = "topRight";
@@ -149,6 +152,10 @@ sealed class Options
     [Setting("Prisoners stay where you jail them", Hint = "A leader you hand to another faction's jail stays in his cell after a load, even when his home town has changed hands since. Off: the game's own rule lets him go and his home town makes him again.")]
     public bool CaptivesStay { get; set; } = true;
 
+    // (3.14.0, a player report: "the scorched ones attacked me to 'Free their leader' when I havent even left the leviathan coast")
+    [Setting("Rescuers come only where their leader is held", Hint = "A faction sends people to free its leader only while you hold them: in a cage you own, or carried by one of yours. Off: a leader you once captured keeps bringing rescues on your base, also after you handed them to another faction's jail.")]
+    public bool RescuesNeedCaptive { get; set; } = true;
+
     // (3.2.0, a player report: "when I hand over bounties at the HNO, they get loose immediately")
     [Setting("Captives stay down at the hand-over", Hint = "A captive you hand to a guard (a bounty, an arrest or a slave) is knocked out as you hand them over, as when you put an enemy down, so the guard can take them from you. Off: the game's own rule, where a guard can't take someone who woke up on your shoulder, so you are left carrying them.")]
     public bool CaptivesHeld { get; set; } = true;
@@ -169,6 +176,19 @@ sealed class Options
     // (research prerequisites, a player report: "researches can be started without the prerequisite")
     [Setting("Research needs its prerequisites", Hint = "A research is offered only when what it needs is researched or already in the queue ahead of it. Off: the game's own rule, which lets a research one step past an unfinished prerequisite be queued and finished.")]
     public bool ResearchPrereqs { get; set; } = true;
+
+    // (3.14.0, Discord feedback on UWE's grind) UWE's slower crafting, copper and research (UweEase.cs); off: as UWE. Taken at the game's start.
+    [Setting("Plate beating trains armour smithing", Hint = "The plate beating, chainmail and leather tanning benches use and train Armour smithing, as in the base game. Off: Labouring, as UWE sets it. Restart the game to apply.",
+        SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
+    public bool SmithBenches { get; set; }
+
+    [Setting("Copper as in the base game", Hint = "Copper is mined at the base game's rate (UWE: 40% slower), and no town pays less than full price for raw copper. Off: UWE's mining rate and the overhaul's prices (half price in many towns). Restart the game to apply.",
+        SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
+    public bool BaseCopper { get; set; }
+
+    [Setting("Ancient science books in UWE's research", Hint = "None for storage: the larger item storages cost only ordinary books. None up to tech level 3: neither does UWE's other early research. Half as many: that, and UWE's later research asks for half its ancient books. The base game's research keeps its cost. Restart the game to apply.",
+        Options = [UweEase.BooksUwe, UweEase.BooksStorage, UweEase.BooksEarly, UweEase.BooksFewer], SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
+    public string AncientBooks { get; set; } = UweEase.BooksUwe;
 
     [Setting("Pay and tribute", Hint = "Times the overhaul's pay, purses and tribute (and your own power's tribute).", Min = 0f, Max = 4f, Step = 0.25f)]
     public float PayMultiplier { get; set; } = 1f;
@@ -203,6 +223,9 @@ sealed class Options
     internal static bool OtherEdition { get; set; }
 
     internal static void Use(EditionFact? edition) => OtherEdition = edition is not null;
+
+    /// <summary>(3.14.0) UWE's grind: only the edition built on UWE has these rows.</summary>
+    public bool UweShown => !OtherEdition;
 
     public bool FavourNormalShown => !OtherEdition;
 

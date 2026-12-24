@@ -79,10 +79,12 @@ static class Determinism
         return 1;
     }
 
-    internal static Setup LoadSetup(GameInstall install, LoadOrder lo)
+    internal static Setup LoadSetup(GameInstall install, LoadOrder lo) => SetupFrom(install, lo, GameDatabase.Load(lo));
+
+    /// <summary>(KUO 3.13.5) As <see cref="LoadSetup"/> on data already read (a check that runs a mod's data phase reads it itself).</summary>
+    internal static Setup SetupFrom(GameInstall install, LoadOrder lo, GameDatabase db)
     {
         var watch = Stopwatch.StartNew();
-        var db = GameDatabase.Load(lo);
         var levels = WorldLevelData.Load(Path.Combine(install.DataDirectory, WorldLevelData.RelativeDirectory), lo.Entries, includeInteriors: true);
         var map = TerrainHeightmap.Open(install);
         var gate = new Lock();

@@ -87,7 +87,7 @@ sealed partial class Warfare
         if (party.Count == 0) return list;
         foreach (int s in chronicle.Tracked)
         {
-            if (chronicle.Town(s) is not { } t || HolderNation(g, s) is not { } holder || holder == k.Served || !AtWarWith(k.Served, holder)) continue;
+            if (chronicle.Town(s) is not { } t || HolderNation(g, s) is not { } holder || holder == k.Served || !AtWarWith(k.Served, holder) || !CanTarget(k.Served, holder, t)) continue;
             var c = XZ(g.SitePosition(s));
             double d = party.Min(p => Vector2.Distance(p, c));
             list.Add((t.Town, holder, Math.Max(0, d - Math.Max(0, r.Area)) / 10000.0));

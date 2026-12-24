@@ -189,6 +189,7 @@ sealed record LeaderFact
 
 sealed record TownFact
 {
+    public bool Concealed { get; init; }
     public string Town { get; init; } = "";
     public string Name { get; init; } = "";
     public string? Faction { get; init; }

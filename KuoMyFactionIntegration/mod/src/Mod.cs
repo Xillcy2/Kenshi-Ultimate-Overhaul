@@ -16,6 +16,12 @@ public sealed class MyFactionMod : IMod {
     /// <summary>Skips KUO's automatic assault turn for the player's power (the nation is its second argument). Everyone else runs as KUO wrote it.</summary>
     public static bool TryAssaultPrefix(object[] __args) => SiegeRules.KuoAutoAssaults || __args.Length < 2 || __args[1] as string != Ids.NationKey;
 
+    /// <summary>(KUO 3.13.5) The data phase's part of the race and gear choices: the gear templates (<see cref="Loadouts.EditData"/>). The entry mod
+    /// calls it once the faction's own records are in the data.</summary>
+    public static void EditGearData(ModDataContext c) {
+        try { Loadouts.EditData(c); } catch (Exception e) { c.LogError("My Faction gear: the gear templates could not be made (" + e.Message + "); gear choices are off."); }
+    }
+
     public void Initialize(ModContext ctx) {
         Diag.Init(ctx.Folder); Diag.Write("Initialize reached; folder " + ctx.Folder);
         Injector.Ctx = ctx; Injector.Known = id => ctx.Data.Find(id) != null;
@@ -44,6 +50,9 @@ public sealed class MyFactionMod : IMod {
             var build = Bridge.ChronicleView.GetMethod("Build", All, null, new[] { typeof(Meitou.Game.Ui.UiFrameContext) }, null);
             if (build != null && build.ReturnType == typeof(Meitou.Game.Ui.UiNode)) h.Patch(build, postfix: new HarmonyMethod(typeof(AssaultHud).GetMethod(nameof(AssaultHud.BuildPostfix))));
             else Injector.LogErr("KuoMyFaction: KUO's ChronicleView.Build(UiFrameContext) was not found; the assault panel stays off (sieges still work).");
+            // (KUO 3.13.5) race and gear of the power's new people: the gear needs the look-roll hook, race works without it
+            try { var why = Loadouts.Install(ctx); if (why != null) Injector.LogErr("KuoMyFaction: gear choices are off: " + why + " (race choices still work)."); }
+            catch (Exception e) { Injector.LogErr("KuoMyFaction: gear choices are off: " + e.Message); }
             ctx.AddSystem("KuoMyFaction", _ => { Faction.Reset(); Conquest.ResetSession(); Injector.ApplyChoices(Faction.Committed); return new MyFactionSystem(ctx); }, SystemAnchor.End);
             if (Bridge.Optional.Count > 0) Injector.LogErr("KuoMyFaction: taking towns in person is off, this KUO build lacks: " + string.Join("; ", Bridge.Optional));
             ctx.AddDebugCommand("My Faction: found or update (type the name in the field; empty keeps the name in the tab)", dc => {

@@ -320,7 +320,7 @@ sealed partial class Warfare
             if (LastTownKept(g, enemy)) continue;
             foreach (int s in chronicle.Tracked)
             {
-                if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy) continue;
+                if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy || !CanTarget(nation, enemy, town)) continue;
                 string? faction = null;
                 bool retake = false;
                 if (OwnNation(town.Town) == nation)

@@ -26,7 +26,7 @@ static class FieldOrderRules
     const int S1 = 0, B1 = 1, B2 = 2, T1 = 3;
     static readonly string[] Records = ["S1", "B1", "B2", "T1"];
 
-    static Facts FieldFacts(MusterRules? muster, SortieRules? sortie) => KuoLivingWorld.Facts.From(new FactsFile
+    static Facts FieldFacts(MusterRules? muster, SortieRules? sortie, string hidden = "") => KuoLivingWorld.Facts.From(new FactsFile
     {
         Format = FactsFile.ExpectedFormat,
         Factions = new() { ["BF"] = "The Big Folk", ["SF"] = "The Small Folk", ["TF"] = "The Third Folk" },
@@ -37,10 +37,10 @@ static class FieldOrderRules
         ],
         Towns =
         [
-            new TownFact { Town = "S1", Name = "Smallhold", Faction = "SF", Rows = [new RowFact { Record = "S1.held", Name = "Smallhold (held by Big)", Condition = "occupied", Faction = "BF" }] },
+            new TownFact { Concealed = hidden == "S1", Town = "S1", Name = "Smallhold", Faction = "SF", Rows = [new RowFact { Record = "S1.held", Name = "Smallhold (held by Big)", Condition = "occupied", Faction = "BF" }] },
             new TownFact { Town = "B1", Name = "Bigwall", Faction = "BF", Rows = [] },
             new TownFact { Town = "B2", Name = "Bigpost", Faction = "BF", Rows = [new RowFact { Record = "B2.held", Name = "Bigpost (held by Third)", Condition = "occupied", Faction = "TF" }] },
-            new TownFact { Town = "T1", Name = "Thirdton", Faction = "TF", Rows = [new RowFact { Record = "T1.held", Name = "Thirdton (held by Big)", Condition = "occupied", Faction = "BF" }] },
+            new TownFact { Concealed = hidden == "T1", Town = "T1", Name = "Thirdton", Faction = "TF", Rows = [new RowFact { Record = "T1.held", Name = "Thirdton (held by Big)", Condition = "occupied", Faction = "BF" }] },
         ],
         Nations =
         [
@@ -70,10 +70,10 @@ static class FieldOrderRules
     });
 
     static Rig Make(Options? o = null, MusterRules? muster = null, SortieRules? sortie = null, double roll = 0.55, bool serve = true, float partyX = 100000,
-        bool noMuster = false, bool noSortie = false)
+        bool noMuster = false, bool noSortie = false, string hidden = "")
     {
         var options = o ?? new Options();
-        var facts = FieldFacts(noMuster ? null : muster ?? new MusterRules(), noSortie ? null : sortie ?? new SortieRules());
+        var facts = FieldFacts(noMuster ? null : muster ?? new MusterRules(), noSortie ? null : sortie ?? new SortieRules(), hidden);
         var g = new FakeMap(Records, [0, 100000, 150000, 180000], new() { ["S1"] = "CS1", ["B2"] = "CB2", ["T1"] = "CT1" }) { ForceRoll = roll };
         g.Party.Add(new PartyMember(1, partyX, 0, 0, "PF", false));
         var c = new Chronicle(facts, Records, () => options);
@@ -288,6 +288,25 @@ static class FieldOrderRules
         var notes = PoliticsSystem.ReadAll(ms, back.C, back.W, back.K);
         Check(notes.Count == 0 && back.W.MustersNow.Count == 1 && back.W.MustersNow[0].Due == sv.W.MustersNow[0].Due && HashOf(back) == HashOf(sv),
             $"a muster survives a save ({string.Join("; ", notes)})");
+        var upgraded = Make(hidden: "S1");
+        Check(upgraded.W.SortieTargets(upgraded.G).All(t => t.Town != "S1") &&
+              upgraded.W.CallTargets(upgraded.G, "big").All(t => t.Town != "S1"),
+            "the hidden stronghold cannot be selected for either field order");
+        ms.Position = 0;
+        upgraded.G.GameHours = sv.G.GameHours;
+        Check(PoliticsSystem.ReadAll(ms, upgraded.C, upgraded.W, upgraded.K).Count == 0 &&
+              upgraded.W.MustersNow.Count == 1 && upgraded.W.Knowledge("big", "S1") == 30,
+            "a pre-intelligence muster retains its route after an upgrade");
+        var mixed = Make(hidden: "T1");
+        ToSummons(mixed);
+        using var modern = new MemoryStream();
+        PoliticsSystem.WriteAll(modern, mixed.C, mixed.W, mixed.K);
+        modern.Position = 0;
+        var loaded = Make(hidden: "T1");
+        loaded.G.GameHours = mixed.G.GameHours;
+        Check(PoliticsSystem.ReadAll(modern, loaded.C, loaded.W, loaded.K).Count == 0 &&
+              loaded.W.Knowledge("big", "T1") is > 0 and < 30 && loaded.W.MustersNow.Count == 1 &&
+              HashOf(mixed) == HashOf(loaded), "reports and a muster against another town survive together");
         var full = new MemoryStream();
         using (var bw = new BinaryWriter(full, System.Text.Encoding.UTF8, leaveOpen: true)) sv.W.Write(bw);
         var tail = new MemoryStream();

@@ -163,7 +163,7 @@ sealed partial class Warfare
             {
                 string nation = Other(w, enemy);
                 if (Resting(i) || Regrouping(i, nation, day) || w.Chance * o.WarIntensity <= 0) continue;
-                if (Busy(nation) || day < nextAssaultDay.GetValueOrDefault(nation)) continue;
+                if (!CanTarget(nation, enemy, town) || Busy(nation) || day < nextAssaultDay.GetValueOrDefault(nation)) continue;
                 var origins = Origins(g, nation);
                 if (origins.Count == 0) continue;
                 var (d, staging) = Nearest(origins, at);

@@ -13,74 +13,32 @@ internal static class MeitouWindowTheme
     internal const string Plate = "MeitouModPlate", Header = "MeitouModHeader", Title = "MeitouModTitle",
         PaperTitle = "MeitouModPaperTitle", Button = "MeitouModButton", Selected = "MeitouModSelected", Warning = "MeitouModWarning", Disabled = "MeitouModDisabled", Well = "MeitouModWell";
 
-    static string screen = "", extension = "";
-    static System.Reflection.PropertyInfo nativeHud = null!;
-    [ThreadStatic] static bool active;
-
-    internal static void Install(ModContext context, string screenId = "", string extensionId = "")
+    internal static void Install(ModContext context)
     {
-        var player = typeof(UiPainter).Assembly.GetType("Meitou.Game.PlayerInterface", throwOnError: true)!;
-        var router = player.Assembly.GetType("Meitou.Game.Ui.ScreenRouter", throwOnError: true)!;
-        nativeHud = AccessTools.Property(player, "NativeMeitouHud");
-        screen = screenId;
-        extension = extensionId;
-        var gameDraw = AccessTools.Method(player, "DrawGameUi");
+        // The two game interfaces paint the same extension through different entry points.
+        var composer = typeof(UiPainter).Assembly.GetType("Meitou.Game.Ui.Hud.HudComposer", throwOnError: true)!;
+        var slice = AccessTools.Method(composer, "DrawControlSlice") ?? throw new MissingMemberException("HudComposer.DrawControlSlice");
         var painter = AccessTools.Method(typeof(UiPainter), nameof(UiPainter.Draw));
-        var content = AccessTools.Method(router, "AddFaithfulContent");
-        if (nativeHud is null || gameDraw is null || painter is null || content is null)
-            throw new MissingMemberException("Meitou window painter");
         var type = typeof(MeitouWindowTheme);
-        if (screen.Length != 0)
-            context.Harmony.Patch(content, postfix: new HarmonyMethod(type, nameof(ScopeWindow)));
         context.Harmony.Patch(painter, prefix: new HarmonyMethod(type, nameof(Paint)));
-        context.Harmony.Patch(gameDraw, prefix: new HarmonyMethod(type, nameof(Begin)),
-            finalizer: new HarmonyMethod(type, nameof(End)));
+        context.Harmony.Patch(slice, prefix: new HarmonyMethod(type, nameof(PaintNative)));
     }
 
-    static void Begin(object __instance, out bool __state)
-    {
-        __state = active;
-        active = nativeHud.GetValue(__instance) is true;
-    }
-
-    static void End(bool __state) => active = __state;
-
-    static void ScopeWindow(string id, List<UiControl> controls)
-    {
-        if (!active || id != screen) return;
-        for (int i = 0; i < controls.Count; i++)
-        {
-            var control = controls[i];
-            string? role = control.Skin switch
-            {
-                "Kenshi_GenericWindowSkin" => Plate,
-                "Kenshi_GenericWindowHeaderSkin" => Header,
-                "Kenshi_GenericTextBoxSkin" when control.Type == "Widget" => Well,
-                _ when control.Properties.GetValueOrDefault("TemplatePart") == "Caption" => Title,
-                _ when control.Type == "Button" && control.Caption.Length != 0 => Button,
-                _ => null,
-            };
-            if (role is not null)
-            {
-                var properties = new Dictionary<string, string>(control.Properties) { ["MeitouThemeScreen"] = screen };
-                controls[i] = control with { Skin = role, Properties = properties };
-            }
-        }
-    }
+    static void PaintNative(ref IReadOnlyList<UiControl> controls, Vector2 mouse, string? activeAction)
+        => Paint(ref controls, mouse, activeAction);
 
     static readonly UiTokens Tokens = new();
 
-    static void Paint(ref IReadOnlyList<UiControl> controls, Vector2 mouse, string? __4)
+    internal static void Paint(ref IReadOnlyList<UiControl> controls, Vector2 mouse, string? __4)
     {
-        if (!active) return;
+        if (!KuoLivingWorld.Options.Live.MeitouTheme) return;
         List<UiControl>? styled = null;
         for (int i = 0; i < controls.Count; i++)
         {
             var c = controls[i];
             string role = c.Skin;
             // Style markers are also used by UiNode-based windows. Their IDs are scoped to their own extension.
-            bool ours = extension.Length != 0 && c.Name.StartsWith(extension + ":", StringComparison.Ordinal)
-                || screen.Length != 0 && c.Properties.GetValueOrDefault("MeitouThemeScreen") == screen;
+            bool ours = c.Name.StartsWith("KuoLivingWorld:", StringComparison.Ordinal);
             if (!ours || role is not (Plate or Header or Title or PaperTitle or Button or Selected or Warning or Disabled or Well))
             {
                 styled?.Add(c);

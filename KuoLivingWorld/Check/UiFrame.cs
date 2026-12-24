@@ -36,6 +36,18 @@ static class UiFrame
             UiState.Tab, UiState.Folded, UiState.Hidden, ChronicleState.Open);
         try
         {
+            if (Environment.GetEnvironmentVariable("KUO_FACTION_DLL") is string path)
+            {
+                var module = Assembly.LoadFrom(path);
+                var bridge = module.GetType("KuoMyFaction.Bridge", true)!;
+                var view = module.GetType("KuoMyFaction.View", true)!;
+                Check(bridge.GetMethod("Init")!.Invoke(null, [typeof(ChronicleView).Assembly]) is true, "Faction bridge");
+                var handler = (MethodInfo)bridge.GetField("TabHandler")!.GetValue(null)!;
+                new HarmonyLib.Harmony("tests.faction").Patch(handler, prefix: new HarmonyLib.HarmonyMethod(view.GetMethod("TabPrefix")!));
+                new HarmonyLib.Harmony("tests.faction").Patch(typeof(ChronicleView).GetMethod("Window", All)!,
+                    postfix: new HarmonyLib.HarmonyMethod(view.GetMethod("WindowPostfix")!));
+            }
+            NewsLayout();
             Fixture();
             foreach (string name in Cultures) Frames(name);
         }
@@ -46,6 +58,32 @@ static class UiFrame
         }
         Console.WriteLine($"{(failures == 0 ? "PASS" : "FAIL")}      ui: {passes} checks passed, {failures} failed");
         return failures == 0 ? 0 : 1;
+    }
+
+    static void NewsLayout()
+    {
+        var window = new ChronicleView(null!);
+        var view = ChronicleViewData.Empty with { News = [
+            new(1, 3, NewsKind.Note, "Quiet."),
+            new(2, 7, NewsKind.War, string.Concat(Enumerable.Repeat("Una patrulla encontró el camino. ", 12)) +
+                "\n" + string.Concat(Enumerable.Repeat("北方🌙e\u0301", 90)))] };
+        foreach (var (width, height, scale, pixels) in new[] {
+            (1920, 1080, 1f, 14), (800, 480, .75f, 24), (800, 480, .75f, 32), (2560, 1440, 1.33f, 22) })
+        {
+            float available = Math.Min(900 * scale, width - 40 * scale) - 34 * scale - 2;
+            System.Numerics.Vector2 Measure(string t) => new(new StringInfo(t).LengthInTextElements * pixels * .65f, pixels * 1.3f);
+            var lines = window.NewsLines(view, available, .88f * scale, Measure("AgMW中"), Measure);
+            float h = Math.Min(620 * scale, height - 80 * scale);
+            float row = Math.Max(26 * scale, MathF.Ceiling(Measure("Ag").Y) + 2 * scale);
+            int count = ChronicleView.NewsRows(h, row, scale);
+            Check(lines.All(l => Measure(l.Item1).X <= available), $"news fits at {width} by {height}, {pixels}px");
+            Check(lines.Chunk(count).All(page => 90 * scale + page.Length * row <= h - 40 * scale), "news clears the footer");
+            string Compact(string t) => string.Concat(t.Where(c => !char.IsWhiteSpace(c)));
+            Check(Compact(string.Concat(lines.Select(l => l.Item1))) == Compact($"Day 2, 07:00 {view.News[1].Text} Day 1, 03:00 Quiet."),
+                "news keeps the entire report in order");
+            Check(lines.Take(lines.Count - 1).All(l => l.Item2 == ChronicleView.ColourOf(NewsKind.War))
+                && lines.Last().Item2 == ChronicleView.ColourOf(NewsKind.Note), "news retains event colours");
+        }
     }
 
     const BindingFlags All = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
@@ -116,11 +154,18 @@ static class UiFrame
         frame = Arrange();
         Check(ChronicleState.Open && frame.Any(c => c.Caption.StartsWith("Chronicle of the Wasteland", StringComparison.Ordinal)),
             $"{label}: Full opens the window");
+        if (Environment.GetEnvironmentVariable("KUO_FACTION_DLL") != null)
+        {
+            Check(Click(frame, "My Faction", true), $"{label}: faction tab present");
+            frame = Arrange();
+            Check(frame.Any(c => c.Caption.StartsWith("My Faction is not available")), $"{label}: faction page content without world injection");
+        }
         foreach (string page in (string[])["News", "Powers", "Towns", "Wars", "Career"])
         {
             Check(Click(frame, page, window: true), $"{label}: the window's {page} page is there to click");
             frame = Arrange();
         }
+        Check(frame.Any(c => c.Caption == "Serve" && c.Argument == "shek-kingdom" && c.Action.Length > 0), $"{label}: Career offers Shek service");
         foreach (string section in (string[])["Service", "Call an assault", "Recruits and arms", "Alliances", "Earning merit"])
         {
             Check(Click(frame, section, window: true), $"{label}: the Career page's {section} section is there to click");
