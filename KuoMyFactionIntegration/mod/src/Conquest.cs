@@ -27,7 +27,11 @@ internal static class Conquest {
 
     /// <summary>What a look at a town found.</summary>
     public readonly record struct Seen(bool Eligible, string Why, bool Loaded, int Holders, int Defenders, string Holder, string HolderName, bool Taken,
-        bool LeaderFallen = false, int MinHolders = 1);
+        bool LeaderFallen = false, int MinHolders = 1, bool Ruin = false);
+
+    /// <summary>(KUO 3.16.0) What settling a ruin costs: <paramref name="perTown"/> for each man of the holding force, up to
+    /// <see cref="SiegeRules.SettlePriceSteps"/>. A hamlet is cheap, a city four times as dear.</summary>
+    public static long SettlePrice(int force, long perTown) => Math.Clamp(force, 1, SiegeRules.SettlePriceSteps) * perTown;
 
     /// <summary>(KUO 3.8.0) The holding force a siege needs inside: one of yours for every realm hold_squads of the town's squads (counted in your game),
     /// at least one, at most hold_max. A capital whose guards are away still has to be held by a real force.</summary>
@@ -42,6 +46,8 @@ internal static class Conquest {
     /// <summary>One look at one town, <paramref name="now"/> in game hours. Returns the new siege state (null = no siege) and what happened.</summary>
     public static (SiegeState siege, Outcome what) Step(SiegeState s, string town, in Seen seen, double now) {
         if (!seen.Eligible || seen.Taken) return (null, s == null ? Outcome.None : Outcome.Lifted);
+        if (s == null && seen.Ruin) return (null, Outcome.None);                                     // (3.16.0) a ruin is settled only when asked for (Settle)
+        if (s != null && s.Settling && !seen.Ruin && seen.Loaded) return (null, Outcome.Lifted);     // someone else came to live there
         if (s != null && s.Holder != seen.Holder && seen.Loaded) return (null, Outcome.Lifted);       // the town changed hands under the siege
         bool inside = seen.Loaded && seen.Holders > 0;                                               // one is enough
         if (!inside) {
@@ -61,7 +67,7 @@ internal static class Conquest {
         if (s.Standing <= s.Allowed && s.Holders >= Math.Max(s.Standing, s.Need)) {                  // the defence is broken (3.8.0: and held by a force)
             if (!s.Broken) { s.Broken = true; s.RalliedAt = -1; if (what == Outcome.None) what = Outcome.Broken; }
             s.Progress += dt;
-            if (s.Progress >= SiegeRules.HoldHours) return (s, Outcome.Captured);
+            if (s.Progress >= s.Hours) return (s, Outcome.Captured);
             if (what == Outcome.None && s.Progress - s.LastNote >= SiegeRules.NoteEveryHours) { s.LastNote = Math.Floor(s.Progress / SiegeRules.NoteEveryHours) * SiegeRules.NoteEveryHours; what = Outcome.Note; }
         } else {
             if (s.Broken) { s.Broken = false; s.RalliedAt = now; if (what == Outcome.None) what = Outcome.Rallied; }
@@ -78,7 +84,7 @@ internal static class Conquest {
     static object Politics() => Bridge.Static(Bridge.PoliticsSystem, "Current");
     static readonly Dictionary<string, double> lastLook = new();
     static readonly Dictionary<string, Seen> lastSeen = new();
-    public static void ResetSession() { lastLook.Clear(); lastSeen.Clear(); held.Clear(); assaults = Array.Empty<AssaultView>(); tabLines = Array.Empty<string>(); linesAt = -1; Leaders.Reset(); }
+    public static void ResetSession() { lastLook.Clear(); lastSeen.Clear(); held.Clear(); offer = null; assaults = Array.Empty<AssaultView>(); tabLines = Array.Empty<string>(); linesAt = -1; Leaders.Reset(); }
 
     // ---------------------------------------------------------------- (KUO 3.7.0) a besieged town keeps its version
     // A player: "I reloaded mid-siege and the siege was over: the Shinobi Thieves had taken the town, and the 50k bounty I was carrying was gone."
@@ -115,10 +121,53 @@ internal static class Conquest {
     /// <param name="Allowed">(3.7.0) fighters that may still stand with the defence broken (<see cref="Conquest.Allowed"/>)</param>
     /// <param name="PausedLeft">(3.7.0) after a rally: hours before the clock starts slipping back (0 when it is not paused)</param>
     public sealed record AssaultView(string Town, string Holder, int Standing, int Inside, bool Broken, double Held, double Left, double GraceLeft, string Leader = "", string LeaderStatus = "",
-        int Allowed = 0, double PausedLeft = 0);
+        int Allowed = 0, double PausedLeft = 0, bool Settling = false, long Price = 0, int Need = 1, double Hours = SiegeRules.HoldHours);
     static volatile AssaultView[] assaults = Array.Empty<AssaultView>();
     /// <summary>The sieges in progress, newest state of each (empty when there is none).</summary>
     public static IReadOnlyList<AssaultView> Assaults => assaults;
+
+    /// <summary>(KUO 3.16.0) The tab's settling button: the ruin your people stand in (<paramref name="Active"/>: being settled now, the button stops it).
+    /// <paramref name="Why"/>: why it cannot begin ("" when it can).</summary>
+    public sealed record SettleOffer(string Town, string Name, long Price, bool Active, string Why);
+    static volatile SettleOffer offer;
+    public static SettleOffer Offer => offer;
+
+    static long PriceOf(string town) =>
+        SettlePrice(HoldingForce((int)Bridge.Realm("Defence", town), Bridge.Rule<int>("HoldSquads"), Bridge.Rule<int>("HoldMax")), Bridge.Realm<long>("Reparations", 1));
+
+    static void PublishOffer() {
+        if (Faction.Conquests.Sieges.FirstOrDefault(s => s.Settling) is { } now) { offer = new(now.Town, Targets.Of(now.Town)?.Name ?? now.Town, now.Price, true, ""); return; }
+        var t = Injector.Towns.Where(t => lastSeen.TryGetValue(t.Town, out var s) && s.Ruin && s.Loaded && s.Holders > 0).OrderByDescending(t => lastSeen[t.Town].Holders).FirstOrDefault();
+        if (t == null) { offer = null; return; }
+        long price = PriceOf(t.Town), money = Realm.Purse();
+        offer = new(t.Town, t.Name, price, false, money < price ? $"Settling {t.Name} costs {price} cats; you have {money}." : "");
+    }
+
+    /// <summary>(KUO 3.16.0) The tab's "settle" and "unsettle". The cats are paid when the ruin is yours, not now. Returns the message for the log.</summary>
+    internal static string Settle(World world, string town, bool begin) {
+        if (!Available || !Faction.Committed.Founded || Targets.Of(town) is not { } t) return null;
+        var log = Faction.Conquests; var old = log.Sieges.FirstOrDefault(s => s.Town == town);
+        linesAt = -1;                                                                                // the tab shows the change at once, paused too
+        if (!begin) {
+            if (old is not { Settling: true }) return null;
+            log.Sieges.Remove(old); Hold(world, town, false);
+            return $"You give up settling {t.Name}. Nothing was paid.";
+        }
+        if (old != null) return null;
+        if (log.Sieges.FirstOrDefault(s => s.Settling) is { } other) return $"Your people are settling {Targets.Of(other.Town)?.Name ?? other.Town} already: one ruin at a time.";
+        var ps = Politics(); if (ps == null) return null;
+        block = Blocked();
+        var seen = Look(world, ps, Bridge.Get(ps, "game"), t); lastSeen[town] = seen;
+        if (!seen.Ruin) return $"{t.Name} cannot be settled: {(seen.Why.Length > 0 ? seen.Why : seen.HolderName.Length > 0 ? seen.HolderName + " hold it" : "it is not in ruins")}.";
+        if (!seen.Loaded || seen.Holders == 0) return $"{t.Name} cannot be settled: none of your people are there.";
+        long price = PriceOf(town), money = Realm.Purse();
+        if (money < price) return $"Settling {t.Name} costs {price} cats; you have {money}.";
+        double now = world.GameHours;
+        log.Sieges.Add(new SiegeState { Town = town, Holder = "", Settling = true, Price = price, Started = now, LastEval = now, LastSeen = now, Holders = seen.Holders,
+            Peak = seen.Defenders, Standing = seen.Defenders, Allowed = Allowed(seen.Defenders, false), Need = Math.Max(1, seen.MinHolders) });
+        Hold(world, town, true);
+        return $"Your people begin to settle {t.Name}. Keep at least {Math.Max(1, seen.MinHolders)} of them there for {SiegeRules.SettleHours:0} hours{(seen.Defenders > 0 ? $" and deal with the {seen.Defenders} hostile to you" : "")}; the {price} cats are paid when it is done.";
+    }
 
     static volatile string[] tabLines = Array.Empty<string>();
     static int looks, linesAt = -1;
@@ -127,13 +176,14 @@ internal static class Conquest {
     public static IReadOnlyList<string> TabLines => tabLines;
     static void PublishTab() {
         if (linesAt == looks) return; linesAt = looks;
+        PublishOffer();
         var towns = Injector.Towns; var siege = Faction.Conquests.Sieges.FirstOrDefault();
         string first;
         if (block != null) first = "No sieges now: " + block + ".";
         else if (siege != null) { var t = Targets.Of(siege.Town); first = t != null ? StatusLine(t) : siege.Town; if (Faction.Conquests.Sieges.Count > 1) first += $" (+{Faction.Conquests.Sieges.Count - 1} more)"; }
         else {
-            var here = towns.FirstOrDefault(t => lastSeen.TryGetValue(t.Town, out var s) && s.Holder.Length > 0 && !s.Taken);   // a full look ran: its area is loaded
-            first = here != null ? StatusLine(here) : "No town in reach: take your people to a town held by a power you are at war with.";
+            var here = towns.FirstOrDefault(t => lastSeen.TryGetValue(t.Town, out var s) && (s.Holder.Length > 0 || s.Ruin) && !s.Taken);   // a full look ran: its area is loaded
+            first = here != null ? StatusLine(here) : "No town in reach: go to a town of a power you are at war with, or to a ruin.";
         }
         var held = towns.Where(t => lastSeen.TryGetValue(t.Town, out var s) && s.Taken).Select(t => t.Name).ToList();
         string second = held.Count == 0 ? $"You hold none of the {towns.Count} towns yet." : $"You hold {held.Count} of {towns.Count} towns: " + string.Join(", ", held.Take(4)) + (held.Count > 4 ? ", ..." : "");
@@ -149,11 +199,11 @@ internal static class Conquest {
             var t = Injector.Towns.FirstOrDefault(x => x.Town == s.Town);
             bool inside = s.Holders > 0;
             double grace = inside ? SiegeRules.GraceHours : Math.Clamp(SiegeRules.GraceHours - (now - s.LastSeen), 0, SiegeRules.GraceHours);
-            var leader = Leaders.Of(s.Holder, t?.Name ?? "");
+            var leader = s.Settling ? null : Leaders.Of(s.Holder, t?.Name ?? "");
             string status = leader == null ? "" : Leaders.StatusOf(world, leader.Value.Id, leader.Value.Starts, s.Town);
             double paused = !s.Broken && s.RalliedAt >= 0 ? Math.Clamp(s.RalliedAt + SiegeRules.RallyGraceHours - now, 0, SiegeRules.RallyGraceHours) : 0;
-            list.Add(new AssaultView(t?.Name ?? s.Town, FactionName(s.Holder), s.Standing, s.Holders, s.Broken, s.Progress, Math.Max(0, SiegeRules.HoldHours - s.Progress), grace,
-                leader?.Name ?? "", status, s.Allowed, paused));
+            list.Add(new AssaultView(t?.Name ?? s.Town, FactionName(s.Holder), s.Standing, s.Holders, s.Broken, s.Progress, Math.Max(0, s.Hours - s.Progress), grace,
+                leader?.Name ?? "", status, s.Allowed, paused, s.Settling, s.Price, s.Need, s.Hours));
         }
         assaults = list.ToArray();
     }
@@ -173,13 +223,15 @@ internal static class Conquest {
             if (lastLook.TryGetValue(target.Town, out var last) && now - last < SiegeRules.StepHours && now >= last) continue;
             lastLook[target.Town] = now; looks++;
             var log = Faction.Conquests; var old = log.Sieges.FirstOrDefault(x => x.Town == target.Town);
-            var seen = Look(world, ps, game, target, old != null); lastSeen[target.Town] = seen;
+            var seen = Look(world, ps, game, target, old != null);
+            if (old is { Settling: true } && seen.Ruin && Realm.Purse() < old.Price) seen = seen with { Eligible = false, Why = $"you no longer have the {old.Price} cats" };
+            lastSeen[target.Town] = seen;
             var (s, what) = Step(old, target.Town, seen, now);
             log.Sieges.RemoveAll(x => x.Town == target.Town);
             if (s != null && what != Outcome.Captured) log.Sieges.Add(s);
             Hold(world, target.Town, s != null && what != Outcome.Captured);   // (3.7.0) a taken town is released, to become yours at its next load
             Report(world, ps, game, target, seen, s ?? old, what);
-            if (what == Outcome.Captured) Capture(world, ps, game, target, seen);
+            if (what == Outcome.Captured) Capture(world, ps, game, target, seen, old is { Settling: true } ? old.Price : -1);
         }
     }
 
@@ -218,6 +270,13 @@ internal static class Conquest {
         string holder = holding == null ? "" : (string)Bridge.Get(holding, "Faction") ?? "";
         string holderName = FactionName(holder);
         if (holder == Ids.Faction) return new Seen(false, "yours", false, 0, 0, holder, holderName, true);
+        if (holder.Length == 0 && taken) return new Seen(false, "taken: it changes hands when its area next loads", false, 0, 0, "", "", true);
+        // (3.16.0) in ruins, nobody's: no war is needed, but people hostile to you who have made it their den stand in the way
+        if (holder.Length == 0 && holding != null && (string)Bridge.Get(holding, "Condition") == "ruined") {
+            if (!loaded) return new Seen(true, "", false, 0, 0, "", "nobody", false, Ruin: true);
+            int need = HoldingForce((int)Bridge.Realm("Defence", t.Town), Bridge.Rule<int>("HoldSquads"), Bridge.Rule<int>("HoldMax"));
+            return new Seen(true, "", true, PlayersInside(world, pop, site), Hostiles(world, pop, site), "", "nobody", false, false, need, true);
+        }
         if (holder.Length == 0) return new Seen(false, "KUO's Chronicle does not know who holds it yet", false, 0, 0, holder, holderName, false);
         if (taken) return new Seen(false, "taken: it changes hands when its area next loads", false, 0, 0, holder, holderName, true);
         if (Bridge.Lookup(Bridge.Get(facts, "NeutralOfFaction"), holder) != null) return new Seen(false, holderName + " are neutral ground", false, 0, 0, holder, holderName, false);
@@ -240,11 +299,21 @@ internal static class Conquest {
     /// shopkeeper and farmhand had to be knocked out (and kept down) for the clock to run.</summary>
     static int Fighters(World world, Meitou.Simulation.Population.PopulationData pop, int site, string holder) {
         int f = pop.Relations.IndexOf(holder); if (f < 0) return 0;
+        return Standing(world, pop, site, x => x == f);
+    }
+
+    /// <summary>(KUO 3.16.0) The people and beasts in a ruin who are hostile to the player and can still fight.</summary>
+    static int Hostiles(World world, Meitou.Simulation.Population.PopulationData pop, int site) {
+        int you = world.Player.Faction;
+        return Standing(world, pop, site, x => x >= 0 && x != you && (pop.Relations.IsHostile(x, you) || pop.Relations.IsHostile(you, x)));
+    }
+
+    static int Standing(World world, Meitou.Simulation.Population.PopulationData pop, int site, Func<int, bool> of) {
         var s = pop.Sites[site]; var centre = new Vector2(s.Position.X, s.Position.Z); float r = s.Town.Radius, r2 = r * r;
         var t = world.Characters; int n = 0;
         for (int i = 0; i < t.HighWater; i++) {
             if (!t.Next[i].Alive || t.Previous[i].Dormant) continue;
-            var cold = t.Cold(i); if (cold == null || cold.IsPlayer || cold.Faction != f) continue;
+            var cold = t.Cold(i); if (cold == null || cold.IsPlayer || !of(cold.Faction)) continue;
             var p = t.Next[i].Position; if (Vector2.DistanceSquared(new Vector2(p.X, p.Z), centre) > r2) continue;
             if (!cold.CarriedBy.IsNone || cold.IsImprisoned || cold.Medical is { Incapacitated: true }) continue;
             if (!Defends(cold.NpcClass, cold.InCombat)) continue;
@@ -300,7 +369,8 @@ internal static class Conquest {
     }
 
     /// <summary>The same marker moves KUO's <c>Warfare.Capture</c> makes for a won assault, for the player's power.</summary>
-    static void Capture(World world, object ps, object game, TownTarget t, in Seen seen) {
+    static void Capture(World world, object ps, object game, TownTarget t, in Seen seen, long settled = -1) {
+        if (settled >= 0) Realm.Spend(settled);
         var war = Bridge.Get(ps, "War");
         var transfer = war.GetType().GetMethod("SetTownConqueror",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
@@ -309,15 +379,21 @@ internal static class Conquest {
         var chron = Bridge.Get(ps, "Chronicle"); int day = 0; try { day = (int)Bridge.Get(chron, "Day"); } catch { }
         Faction.Conquests.Taken.Add(new TakenTown { Town = t.Town, From = seen.Holder, Day = day, Hours = world.GameHours });
         var name = Faction.Committed.DisplayName;
-        var text = $"{name} takes {t.Name} from {seen.HolderName}: its defence broken, the town held for {SiegeRules.HoldHours:0} hours.";
-        try { Bridge.ChronicleTell.Invoke(chron, new object[] { Enum.Parse(Bridge.NewsKind, "Capture"), text, SiteOf(Injector.Ctx.Population, t.Town) }); }
+        var text = settled >= 0 ? $"{name} settles the ruins of {t.Name}: {settled} cats go into its walls, and people come to live there again." : $"{name} takes {t.Name} from {seen.HolderName}: its defence broken, the town held for {SiegeRules.HoldHours:0} hours.";
+        try { Bridge.ChronicleTell.Invoke(chron, new object[] { Enum.Parse(Bridge.NewsKind, settled >= 0 ? "Recovery" : "Capture"), text, SiteOf(Injector.Ctx.Population, t.Town) }); }
         catch (Exception e) { Injector.LogErr("KuoMyFaction: the Chronicle did not take the news: " + e.Message); }
-        world.Post($"{t.Name} is yours. It becomes {name}'s when you next leave its area and come back.");
-        Injector.Log($"KuoMyFaction: took {t.Name} from {seen.Holder} by siege (day {day}); marker {t.Marker} set, other conquest markers cleared.");
+        world.Post($"{t.Name} is {(settled >= 0 ? $"settled, for {settled} cats" : "yours")}. It becomes {name}'s when you next leave its area and come back.");
+        Injector.Log($"KuoMyFaction: took {t.Name} from {(settled >= 0 ? "its ruins" : seen.Holder)} by {(settled >= 0 ? $"settling ({settled} cats)" : "siege")} (day {day}); marker {t.Marker} set, other conquest markers cleared.");
     }
 
     static void Report(World world, object ps, object game, TownTarget t, in Seen seen, SiegeState s, Outcome what) {
-        string msg = what switch {
+        string msg = s is { Settling: true } ? what switch {
+            Outcome.Broken => $"{t.Name}: enough of the hostile ones are down. Stay {Math.Max(0, s.Hours - s.Progress):0.#} more hours.",
+            Outcome.Rallied => $"{t.Name}: {s.Standing} hostile to you stand (more than {s.Allowed}), or fewer than {Math.Max(s.Standing, s.Need)} of yours are there. The settling waits, and slips back after {SiegeRules.RallyGraceHours:0} hour.",
+            Outcome.Note => $"{t.Name}: settled {s.Progress:0.#} of {s.Hours:0} hours.",
+            Outcome.Abandoned => $"You gave up settling {t.Name}: none of your people were there for {SiegeRules.GraceHours:0} hour. Nothing was paid.",
+            Outcome.Lifted => $"The settling of {t.Name} ends: {(seen.Why.Length > 0 ? seen.Why : "others live there now")}. Nothing was paid.",
+            _ => null } : what switch {
             Outcome.Begun when s.Standing <= s.Allowed => $"Siege of {t.Name}: {(s.Standing == 0 ? "no" : s.Standing.ToString())} fighters of {seen.HolderName} stand. Hold the town for {SiegeRules.HoldHours:0} hours.",
             Outcome.Begun => $"Siege of {t.Name}: {s.Standing} of {seen.HolderName}'s fighters can still fight. Bring them down to {s.Allowed} or fewer (townsfolk do not count), keep at least as many of yours inside (and at least {s.Need} to hold a town this size), and hold the town for {SiegeRules.HoldHours:0} hours.",
             Outcome.Broken => $"{t.Name}: the defence is broken. Hold the town for {Math.Max(0, SiegeRules.HoldHours - s.Progress):0.#} more hours{(s.Allowed > 0 ? $"; up to {s.Allowed} of theirs may stand meanwhile" : "")}.",
@@ -335,6 +411,7 @@ internal static class Conquest {
         if (!Available) return t.Name + ": not available";
         if (!Faction.Committed.Founded) return t.Name + ": found your power first";
         var s = Faction.Conquests.Sieges.FirstOrDefault(x => x.Town == t.Town);
+        if (s is { Settling: true }) return s.Broken ? $"{t.Name}: settling, {s.Progress:0.0} of {s.Hours:0} h" : $"{t.Name}: settling waits, {s.Standing} hostile stand; {s.Holders} of {Math.Max(s.Standing, s.Need)} yours";
         if (s != null) return s.Broken ? $"{t.Name}: holding, {s.Progress:0.0} of {SiegeRules.HoldHours:0} h" : $"{t.Name}: siege, {s.Standing} fighters stand (break at {s.Allowed})";
         var taken = Faction.Conquests.Taken.LastOrDefault(x => x.Town == t.Town);
         var ps = Politics(); if (ps == null) return t.Name + ": waiting for the world";
@@ -344,6 +421,7 @@ internal static class Conquest {
         } catch { return t.Name + ": waiting for the world"; }
         if (lastSeen.TryGetValue(t.Town, out var seen)) {
             if (!seen.Eligible && seen.Why.Length > 0) return $"{t.Name}: {seen.Why}";
+            if (seen.Ruin) return seen.Loaded ? $"{t.Name}: in ruins; {seen.Holders} of the {Math.Max(1, seen.MinHolders)} needed are inside" : $"{t.Name}: in ruins; go there to settle it";
             if (seen.Loaded) return $"{t.Name}: {seen.HolderName}, {seen.Defenders} fighters; you have {seen.Holders} inside";
             return $"{t.Name}: held by {seen.HolderName}; go there with your people";
         }

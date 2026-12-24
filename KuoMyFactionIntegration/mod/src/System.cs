@@ -35,7 +35,7 @@ internal sealed class MyFactionSystem : ITickSystem, IPausedCommandHandler, IWor
         foreach (var c in commands) {
             if (c is FoundCommand f) { try { Found(f, world); } catch (Exception e) { Injector.LogErr("KuoMyFaction: founding failed: " + e); } }
             else if (c is RealmCommand r) {
-                try { var msg = Realm.Command(r); if (msg != null) { Apply(); world.Post(msg); View.Notice = msg; Injector.Log("KuoMyFaction: " + msg); } }
+                try { bool settle = r.Verb is "settle" or "unsettle"; var msg = settle ? Conquest.Settle(world, r.Nation, r.Verb == "settle") : Realm.Command(r); if (msg != null) { if (!settle) Apply(); world.Post(msg); View.Notice = msg; Injector.Log("KuoMyFaction: " + msg); } }
                 catch (Exception e) { Injector.LogErr("KuoMyFaction: the request failed: " + e); }
             }
         }

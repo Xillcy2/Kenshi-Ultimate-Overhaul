@@ -51,6 +51,10 @@ internal static class SiegeRules {
     // one soldier stands up"): 0.4.0's "every defender down" rule is gone. Only the holder's fighters count (traders, civilians, diplomats and
     // slaves only while they fight), and the defence is broken once no more than a share of the most fighters seen still stand, with at least as
     // many of yours inside as still stand. A rally first pauses the clock; it slips back only after RallyGraceHours.
+    // (KUO 3.16.0, Alcomancer on Discord: "is there a way to settle ruined structures?") settling a ruin: nobody holds it, so it takes no war, only
+    // people who stay, no enemies left standing among the walls, and cats for the rebuilding. Asked for on the My Faction tab, never begun by itself.
+    public const double SettleHours = 6.0;       // hours held to settle a ruin
+    public const int SettlePriceSteps = 4;       // the price: realm reparation_per_town for each step of the holding force, at most this many
     public const double HoldHours = 3.0;         // hours held with the defence broken
     public const double BreakShare = 0.25;       // the defence is broken with at most this share of the most fighters seen still standing
     public const double BreakShareLeaderFallen = 0.5;   // ... and this share once the defenders' leader is dead, caged or carried off

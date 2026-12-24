@@ -85,6 +85,11 @@ public static class View {
             if (rv.BreakOk || rv.BreakFrom.Length > 0) { kids.Add(N(lx, y, vx + vw - lx, rh, rv.BreakOk ? "text" : "muted", UiNodeKind.Label, rv.BreakOk ? $"Break away from {rv.BreakFrom}: your towns come with you; they go to war with you." : "Break away: " + rv.BreakWhy + ".", null, "")); y += rh + gap; }
         }
         // towns to take in person, in the left column under the rows (the right one holds the war list)
+        else if (Conquest.Available && Conquest.Offer is { } so) {   // (KUO 3.16.0) your people stand in a ruin: the button in place of the hint
+            if (so.Why.Length > 0) kids.Add(N(lx, y, vx + vw - lx, rh, "muted", UiNodeKind.Label, so.Why, null, ""));
+            else kids.Add(N(lx, y, vx + vw - lx, rh, "button", UiNodeKind.Button, so.Active ? $"Stop settling {so.Name}" : $"Settle the ruins of {so.Name} ({so.Price} cats, {SiegeRules.SettleHours:0} h)", act, (so.Active ? "mf:unsettle:" : "mf:settle:") + so.Town));
+            y += rh + gap;
+        }
         else { kids.Add(N(lx, y, vx + vw - lx, rh, "muted", UiNodeKind.Label, $"Take a town: be at war with its holder, break its fighters, hold it {SiegeRules.HoldHours:0} h", null, "")); y += rh + gap; }
         if (!c.Founded) { }
         else if (!Conquest.Available) { kids.Add(N(lx, y, vx + vw - lx, rh, "muted", UiNodeKind.Label, "Not available: " + Conquest.Unavailable, null, "")); y += rh + gap; }
@@ -183,7 +188,8 @@ public static class View {
             case "return": Injector.Ctx.Enqueue(new RealmCommand { Tick = Injector.Ctx.Tick, Verb = "return" }); break;
             default:
                 if (verb.StartsWith("war:", StringComparison.Ordinal)) { var k = verb[4..]; if (!d.Enemies.Remove(k)) d.Enemies.Add(k); }
-                else if (verb.StartsWith("pay:", StringComparison.Ordinal) || verb.StartsWith("back:", StringComparison.Ordinal)) {
+                else if (verb.StartsWith("pay:", StringComparison.Ordinal) || verb.StartsWith("back:", StringComparison.Ordinal)
+                    || verb.StartsWith("settle:", StringComparison.Ordinal) || verb.StartsWith("unsettle:", StringComparison.Ordinal)) {
                     int colon = verb.IndexOf(':');
                     Injector.Ctx.Enqueue(new RealmCommand { Tick = Injector.Ctx.Tick, Verb = verb[..colon], Nation = verb[(colon + 1)..] });
                 }

@@ -85,6 +85,10 @@ internal sealed class SiegeState {
     public double RalliedAt { get; set; } = -1;    // when the defence last rallied (the clock waits SiegeRules.RallyGraceHours, then slips)
     public bool LeaderFallen { get; set; }          // the defenders' leader is dead, caged or carried off: the share is larger
     public int Allowed { get; set; }                // fighters that may still stand with the defence broken (at the last look)
+    // KUO 3.16.0 (absent in older saves: a siege)
+    public bool Settling { get; set; }              // a ruin being settled: no holder, begun from the tab
+    public long Price { get; set; }                 // cats paid when it is settled (as told when it began)
+    public double Hours => Settling ? SiegeRules.SettleHours : SiegeRules.HoldHours;
     public int Need { get; set; } = 1;              // KUO 3.8.0: the holding force needed inside (Conquest.HoldingForce)
 }
 

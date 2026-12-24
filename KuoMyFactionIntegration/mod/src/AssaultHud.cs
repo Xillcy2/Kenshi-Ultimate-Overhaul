@@ -46,13 +46,13 @@ public static class AssaultHud {
             var box = new UiNode(reg != null ? reg.Key("mf-assault-" + at) : "mf-assault-" + at, UiNodeKind.Panel) {
                 Placement = new UiPlacement(W, h, x, y, null, null), Style = Style("box"), Pickable = false };
             box.Children.Add(N(0, 0, W, head, "header", UiNodeKind.Panel, ""));
-            box.Children.Add(N(pad, 0, W - 2 * pad, head, "hudhead", UiNodeKind.Label, "ASSAULT   " + a.Town));
+            box.Children.Add(N(pad, 0, W - 2 * pad, head, "hudhead", UiNodeKind.Label, (a.Settling ? "SETTLING   " : "ASSAULT   ") + a.Town));
             float ly = head + gap;
             foreach (var (text, role) in lines) { box.Children.Add(N(pad, ly, W - 2 * pad, row, role, UiNodeKind.Label, text)); ly += row; }
             // the hold clock as a bar: the share of the hours held
             float bw = W - 2 * pad, bh = MathF.Max(3f, row * 0.3f), by = ly + (row * 0.5f - bh) / 2f;
             box.Children.Add(N(pad, by, bw, bh, "line", UiNodeKind.Panel, ""));
-            float fill = (float)Math.Clamp(a.Held / SiegeRules.HoldHours, 0, 1) * bw;
+            float fill = (float)Math.Clamp(a.Held / a.Hours, 0, 1) * bw;
             if (fill >= 1f) box.Children.Add(N(pad, by, fill, bh, "hudtabOn", UiNodeKind.Panel, ""));
             root.Children.Insert(Math.Min(at, root.Children.Count), box);                // under the Chronicle window and its warnings
             y += h + pad; at++;
@@ -61,6 +61,12 @@ public static class AssaultHud {
 
     /// <summary>The panel's lines for one siege, with the Chronicle role each is drawn in.</summary>
     internal static List<(string text, string role)> Lines(Conquest.AssaultView a) {
+        if (a.Settling) return new() {   // (KUO 3.16.0)
+            ("In ruins: nobody holds it", "hudmuted"),
+            ($"Hostile and standing: {a.Standing}" + (a.Allowed > 0 ? $" (up to {a.Allowed} may)" : "") + (a.Inside > 0 ? "" : " (last seen)"), "hudtext"),
+            ($"Time until settled: {Clock(a.Left)}  ({(a.Inside == 0 ? "paused" : a.Broken ? "running" : a.PausedLeft > 0 ? $"stopped, slips back in {Clock(a.PausedLeft)}" : a.Held > 0 ? "slipping back" : "waiting")})", a.Broken && a.Inside > 0 ? "hudtext" : "hudmuted"),
+            ($"Paid when it is done: {a.Price} cats", "hudmuted"),
+            a.Inside > 0 ? ($"Your people there: {a.Inside} of {Math.Max(a.Standing, a.Need)} needed", "hudmuted") : ($"None of yours there  -  ends in {Clock(a.GraceLeft)}", "hudtext") };
         var l = new List<(string, string)> { ("Held by " + a.Holder, "hudmuted") };
         bool inside = a.Inside > 0;
         l.Add(($"Fighters standing: {a.Standing} (broken at {a.Allowed} or fewer)" + (inside ? "" : " (last seen)"), "hudtext"));

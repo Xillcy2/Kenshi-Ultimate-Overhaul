@@ -68,7 +68,11 @@ static class TownKeep
         bool Holds(string id) => Weight(db, id, w => IWorldStates.Passes(states, db, w.Id, w.V0)) > 0;
         bool Taken() => facts.ConquestsOfTown.TryGetValue(placed, out var all) && all.Any(c => Holds(c.Record));
 
-        if (o.TakenStays && (foreignNow || foreignNext) && Taken())
+        // (3.16.0) our own "restored" version of a town can ask for more than the conqueror's one: a ruin settled (or a town taken) went back to its first
+        // people as soon as a leader of theirs was free again, though its conquest held
+        bool goesBack = town.Restored is { Length: > 0 } home && (engine == home || inPlace == home);
+
+        if (o.TakenStays && (foreignNow || foreignNext || goesBack) && Taken())
             return Best(db, placed, ours, w => IWorldStates.Passes(states, db, w.Id, w.V0)) is { } keep && keep != inPlace ? keep : null;
 
         if (!o.TribesInherit && !foreignNow && !foreignNext && uniques is not null && town.Faction is { } tribe && Lords.TryGetValue(tribe, out var own)

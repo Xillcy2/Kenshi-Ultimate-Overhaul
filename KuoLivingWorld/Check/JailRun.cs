@@ -64,6 +64,13 @@ static class JailRun
         var ctx = new Ctx(setup, mods, facts, leader, home, jail, jailFaction);
         Console.WriteLine($"case      {Name(setup, leader)} of {setup.Data.Sites[home].Record.Name}, jailed in {setup.Data.Sites[jail].Record.Name} by {setup.Data.Factions[jailFaction].Name}");
 
+        if (args.Contains("--world3"))      // the last part alone (it starts from the save too), to run beside the others
+        {
+            Broken(ctx, SaveGame.Load(SaveFolder.Open(save)), FactionName(setup.Data, setup.Data.Sites[home].Record.Faction));
+            Console.WriteLine($"{(failures == 0 ? "PASS" : "FAIL")}      world 3: {failures} check(s) failed");
+            return failures == 0 ? 0 : 1;
+        }
+
         // World 1: the capture, the walk-away, a save of it kept aside, then the visits in the same world (no load).
         var saveGame = SaveGame.Load(SaveFolder.Open(save));
         var (w1, loaded0) = Open(ctx, saveGame, "world 1");

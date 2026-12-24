@@ -5,7 +5,7 @@ using Meitou.Simulation;
 namespace KuoMyFaction;
 
 /// <summary>(KUO 3.8.0) A request from the My Faction tab that is not a change of the choices: buy peace with a nation ("pay"), hand its towns back
-/// ("back"), or rule your power again after serving another nation ("return").</summary>
+/// ("back"), rule your power again after serving another nation ("return"), or (3.16.0) settle a ruin or stop ("settle", "unsettle"; Nation = the town).</summary>
 public sealed record RealmCommand : SimCommand, IPausedCommand {
     public string Verb { get; init; } = "";
     public string Nation { get; init; } = "";
