@@ -62,6 +62,9 @@ static class RealmApi
 
     internal static double Strength(string nation) => Ps is { } p ? p.War.Strength(p.Game, nation, O) : 0;
 
+    /// <summary>(3.17.0) A nation's strength in words, with what it is made of (the garrisons of its towns, the recruits paid for, its losses).</summary>
+    internal static string StrengthLine(string nation) => Ps is { } p ? p.War.StrengthLine(p.Game, nation, O) : "";
+
     // ---------------------------------------------------------------- the power's wars
 
     /// <summary>Whether the nation makes peace with the player's power (it holds <paramref name="townsTaken"/> of theirs), and why.</summary>

@@ -255,6 +255,8 @@ internal static class Realm {
             ? $"You serve {Name(served)}: {c.DisplayName} takes no towns and pays no tribute while you do."
             : $"You have stepped down: {c.DisplayName} takes no towns and pays no tribute until you rule it again.";
         else head = $"You rule {c.DisplayName} as its {Bridge.Realm<string>("RankName", Ids.NationKey)}: it holds {Bridge.Realm<int>("RealmTowns")} towns (tribute and powers: Career).";
+        // (KUO 3.17.0, a player: "does a settled town count towards your faction's strength?") it does; now the tab says so
+        if (c.Founded && Bridge.Realm<bool>("ByStrength") && Bridge.Realm<string>("StrengthLine", Ids.NationKey) is { Length: > 0 } line) notes.Add(line);
         var warNotes = new Dictionary<string, string>();
         foreach (var (k, until) in State.PeaceUntil) if (day < until) warNotes[k] = $"peace to day {until}";
         foreach (var (k, after) in State.AskAfter) if (day < after && c.Enemies.Contains(k)) warNotes[k] = $"refused, ask day {after}";

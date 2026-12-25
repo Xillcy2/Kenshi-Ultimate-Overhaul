@@ -195,6 +195,10 @@ static class SettleRun
             }
             int s = sites.First(x => Name(x) == name);
             Line(Ruin(s, []), $"{name} lies in ruins ({setup.Db.Find(Version(s))?.Name})");
+            var api = sys.GetType().Assembly.GetType("KuoLivingWorld.RealmApi")!; string key = (string)T("Ids").GetField("NationKey", Any)!.GetValue(null)!;
+            double Strength() => (double)api.GetMethod("Strength", Any)!.Invoke(null, [key])!;
+            string Tab() => string.Join(" | ", P<IEnumerable<string>>(T("Realm").GetProperty("Shown", Any)!.GetValue(null)!, "Notes"));
+            double weak = Strength();
             var away = setup.Data.Sites[s].Position + new Vector3(60000, 0, 60000);
             w.Player.Money = 1000;
             Go(setup.Data.Sites[s].Position);
@@ -266,6 +270,19 @@ static class SettleRun
             JailRun.Until(w, 0.2, () => false);
             Line(Version(s) == P<string>(targets[setup.Data.Sites[s].Record.Id], "Version") && Own(s) > 0, $"back again: {setup.Db.Find(Version(s))?.Name}, {Own(s)} of your faction's people live there");
             Line(((IEnumerable)P<object>(chronicle, "Published").GetType().GetProperty("News")!.GetValue(P<object>(chronicle, "Published"))!).Cast<object>().Any(n => P<string>(n, "Text").Contains($"settles the ruins of {name}")), "  told in the chronicle");
+            Line(weak == 0 && Strength() > 0 && Tab().Contains($"Strength {Strength():0}:"), $"the settled town counts: strength {weak:0} before, {Strength():0} now; the tab: {Tab()}");
+            foreach (var (sw, sh) in new[] { (1920, 1080), (1600, 900), (1280, 720) })
+            {
+                var ui = new UiHost(); var refused = new List<string>(); ui.Diagnostic += d => refused.Add(d.Error.Message);
+                using var reg = ui.Register((IUiExtension)Activator.CreateInstance(sys.GetType().Assembly.GetType("KuoLivingWorld.ChronicleWindow")!, true)!);
+                var slots = new Dictionary<string, UiRect> { [UiSlots.Overlay] = new UiRect(0, 0, sw, sh) };
+                IReadOnlyList<UiControl> Draw() => ui.Arrange(UiMode.Meitou, sw, sh, new UiBindings(), slots);
+                ui.Dispatch(Draw().Last(x => x.Caption == "Full" && x.Action.Length > 0)); ui.Dispatch(Draw().Last(x => x.Caption == "My Faction" && x.Action.Length > 0));
+                var all = Draw().ToList(); var win = all.OrderByDescending(c => c.Bounds.Width * c.Bounds.Height).First();
+                var low = all.Where(c => c.Caption.Length > 0).OrderByDescending(c => c.Bounds.Y + c.Bounds.Height).First();
+                Line(refused.Count == 0 && all.Any(c => c.Caption.StartsWith("Strength ")) && low.Bounds.Y + low.Bounds.Height <= win.Bounds.Y + win.Bounds.Height + 1,
+                    $"{sw}x{sh}: the strength line is drawn and the lowest text ends at {low.Bounds.Y + low.Bounds.Height:0} of {win.Bounds.Y + win.Bounds.Height:0} (\"{low.Caption}\")");
+            }
             foreach (var row in facts.TownsByRecord[setup.Data.Sites[s].Record.Id].Rows.Where(r => r is { Condition: "ruined", Faction: null })) foreach (var c in Gate(row.Record)!.Keys) Unique(c, 1);
             Go(away);
             JailRun.Until(w, 1.0, () => false);

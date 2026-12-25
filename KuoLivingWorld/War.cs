@@ -310,6 +310,14 @@ sealed partial class Warfare
     /// <summary>A nation's strength: its men less its losses, with its recruits, times its prowess.</summary>
     internal double Strength(IPolitics g, string nation, Options o) => Manpower(g, nation, o) * Prowess(nation, o);
 
+    /// <summary>(3.17.0) The strength in words, for the My Faction tab.</summary>
+    internal string StrengthLine(IPolitics g, string nation, Options o)
+    {
+        double paid = RecruitsOf(nation, o), lost = LossOf(nation);
+        return $"Strength {Strength(g, nation, o):0}: {Men(g, nation):0} men in your towns' garrisons" + (paid >= 0.5 ? $", {paid:0} paid recruits" : "")
+            + (lost >= 0.5 ? $", {lost:0} lost lately" : "") + ". People in your own squad are not counted.";
+    }
+
     /// <summary>A nation's strength against one enemy: its own, with the share of its allies' against that enemy (1.2.0).</summary>
     internal double Effective(IPolitics g, string nation, string enemy, Options o) => Strength(g, nation, o) + AllyPart(g, nation, enemy, o);
 

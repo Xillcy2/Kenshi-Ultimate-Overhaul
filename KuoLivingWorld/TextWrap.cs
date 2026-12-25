@@ -41,9 +41,9 @@ static partial class TextWrap
 {
     internal const string FoundAll = "game, once the play screen's interface loads";
     static WeakReference<object>? player;
-    static MethodInfo? loadUi, wrapCaption;
+    static MethodInfo? loadUi, wrapCaption, measureText;
     static FieldInfo? painterField;
-    static PropertyInfo? painterProperty, standardPixels, titleOpen;
+    static PropertyInfo? painterProperty, standardPixels, titleOpen, canMeasure;
     /// <summary>Why the game's wrap cannot be used at all (a member missing), or why it stopped (a call failed); null: it can.</summary>
     static string? missing, broken;
     static readonly Dictionary<(string, float, float, float), WrappedText> cache = new();
@@ -85,6 +85,8 @@ static partial class TextWrap
         if (painterType is null) return "no painter field";
         standardPixels = ui.GetProperty("StandardPixels", All);
         titleOpen = ui.GetProperty("TitleOpen", All);
+        canMeasure = ui.GetProperty("CanMeasureUiText", All);
+        measureText = ui.GetMethod("MeasureUiText", All, null, [typeof(string), typeof(string), typeof(float), typeof(float), typeof(float?)], null);
         if (standardPixels?.PropertyType != typeof(float) || titleOpen?.PropertyType != typeof(bool)) return "no StandardPixels or TitleOpen";
         wrapCaption = painterType.GetMethod("WrapCaption", BindingFlags.Instance | BindingFlags.Public, null,
             [typeof(string), typeof(string), typeof(float), typeof(float), typeof(float)], null);
@@ -117,6 +119,7 @@ static partial class TextWrap
     internal static WrapFn For(float width, float height)
     {
         object? painter = null;
+        object? ruler = null;      // (3.17.0) the Meitou interface style has no painter: its own measuring call
         float min = 0;
         if (player is not null && player.TryGetTarget(out var pl))
         {
@@ -124,6 +127,7 @@ static partial class TextWrap
             {
                 if (missing is null && broken is null) painter = painterField is not null ? painterField.GetValue(pl) : painterProperty?.GetValue(pl);
                 if (standardPixels is not null && titleOpen?.GetValue(pl) is not true && standardPixels.GetValue(pl) is float f) min = f;
+                if (painter is null && broken is null && measureText is not null && canMeasure?.GetValue(pl) is true) ruler = pl;
             }
             catch (Exception e)
             {
@@ -131,11 +135,11 @@ static partial class TextWrap
                 painter = null;
             }
         }
-        if ((width, height) != cacheSize || !ReferenceEquals(painter, cachePainter) || cache.Count > 4000)
+        if ((width, height) != cacheSize || !ReferenceEquals(painter ?? ruler, cachePainter) || cache.Count > 4000)
         {
             cache.Clear();
             cacheSize = (width, height);
-            cachePainter = painter;
+            cachePainter = painter ?? ruler;
             Generation++;
         }
         if (min != cacheMin)
@@ -144,15 +148,45 @@ static partial class TextWrap
             Generation++;
         }
         string? why = broken ?? missing ?? (player is null || !player.TryGetTarget(out _) ? "no play screen interface" : painter is null ? "no painter yet" : null);
-        SetMode(why is null ? "game" : $"estimate ({why})");
+        SetMode(why is null ? "game" : ruler is not null ? "game (measured)" : $"estimate ({why})");
         return (text, w, scale) =>
         {
             var key = (text, w, scale, min);
             if (cache.TryGetValue(key, out var hit)) return hit;
-            var got = (painter is null || broken is not null ? null : Game(painter, text, w, scale, min)) ?? Estimate(text, w, scale, min);
+            var got = (painter is null || broken is not null ? null : Game(painter, text, w, scale, min)) ?? (ruler is null || broken is not null ? null : Measured(ruler, text, w, scale, min)) ?? Estimate(text, w, scale, min);
             cache[key] = got;
             return got;
         };
+    }
+
+    /// <summary>(3.17.0) Whole words, as many to a line as the game's own measure says fit.</summary>
+    internal static WrappedText? Fit(string text, float width, Func<string, (float Width, float Height)?> size)
+    {
+        if (size("Ag") is not { Height: > 0 } one) return null;
+        var lines = new List<string>();
+        string cur = "";
+        foreach (string word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string next = cur.Length == 0 ? word : cur + " " + word;
+            if (cur.Length > 0 && (size(next)?.Width ?? float.MaxValue) > width) { lines.Add(cur); cur = word; }
+            else cur = next;
+        }
+        lines.Add(cur);
+        return new WrappedText(lines, one.Height);
+    }
+
+    static float? Side(object size, string name) =>
+        (size.GetType().GetProperty(name)?.GetValue(size) ?? size.GetType().GetField(name)?.GetValue(size)) is float f ? f : null;
+
+    static WrappedText? Measured(object ruler, string text, float width, float scale, float min)
+    {
+        try { return Fit(text, width, t => measureText!.Invoke(ruler, [Font, t, 0f, min, (float?)scale]) is { } s && Side(s, "Width") is { } w && Side(s, "Height") is { } h ? (w, h) : null); }
+        catch (Exception e)
+        {
+            broken = $"MeasureUiText failed: {(e is TargetInvocationException { InnerException: { } inner } ? inner : e).GetType().Name}";
+            SetMode($"estimate ({broken})");
+            return null;
+        }
     }
 
     static WrappedText? Game(object painter, string text, float width, float scale, float min)

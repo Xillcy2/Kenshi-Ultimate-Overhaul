@@ -192,6 +192,9 @@ static class Hud
 
     static void GameWrap()
     {
+        var fit = TextWrap.Fit("aaa bb cc dddddddd e", 6, t => (t.Length, 10f))!.Value;
+        Check(fit.Lines.SequenceEqual(["aaa bb", "cc", "dddddddd", "e"]) && fit.LineHeight == 10, "measured text: whole words up to the width, a longer word alone");
+        Check(TextWrap.Fit("x", 6, _ => null) is null, "nothing measured yet: no lines, so the estimate is used");
         var f = TextWrap.For(1920, 1080);   // no PlayerInterface in the check: the estimate
         var a = f("The United Cities march on Ardenbing.", 200, 0.82f);
         Check(a.Lines.SequenceEqual(TextWrap.Estimate("The United Cities march on Ardenbing.", 200, 0.82f, 0).Lines), "without the game: the estimate");

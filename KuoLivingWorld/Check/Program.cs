@@ -55,6 +55,7 @@ static class Program
             "gear" => GearRun.Run(args.Skip(1).ToArray()),
             "drift" => DriftRun.Run(args.Skip(1).ToArray()),
             "settle" => SettleRun.Run(args.Skip(1).ToArray()),
+            "skeletons" => SkeletonRun.Run(args.Skip(1).ToArray()),
             "ease" => EaseRun.Run(args.Skip(1).ToArray()),
             "rescue" => JailRun.Rescue(args.Skip(1).ToArray()),
             "outlaws" => Outlaws.Run(args.Skip(1).ToArray()),
