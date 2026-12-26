@@ -604,6 +604,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
         BlowHook.On = Options.Snapshot.Wars && (Options.Snapshot.PlayerBlows || War.SortieActive);
         WarBounties.On = Options.Snapshot.WarNoBounties;
         game.Use(world);
+        Banners.Step(population, facts, Options.Snapshot.HolderBanners);      // (3.18.0) what is drawn only: no state
         if (!warned)
         {
             warned = true;

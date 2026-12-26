@@ -332,6 +332,7 @@ sealed partial class Warfare
                 else if (ConquestsOf(town.Town).FirstOrDefault(c => c.Nation == nation) is { } c) faction = c.Faction;
                 if (faction is null) continue;
                 if (takenOn.TryGetValue(town.Town, out int taken) && chronicle.Day - taken < Math.Max(0, facts.File.WarRules.ConquestCooldownDays)) continue;
+                if (Shielded(town.Town)) continue;          // (3.18.0)
                 if (assaults.Any(a => a.Town == town.Town && a.Kind is not (OpKind.Raid or OpKind.Relief))) continue;
                 if (musters.Any(m => m.Town == town.Town && m.Kind != OpKind.Raid)) continue;     // (3.10.0) a siege gathering for it already
                 var (d, staging) = Nearest(origins, XZ(g.SitePosition(s)));

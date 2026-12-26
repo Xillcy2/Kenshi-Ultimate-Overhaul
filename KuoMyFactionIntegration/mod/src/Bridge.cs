@@ -98,7 +98,7 @@ internal static class Bridge {
 
     static readonly string[] RealmMembers = { "Ready", "Rules", "WarsOn", "CareerOn", "ByStrength", "RisingPowerOn", "WarIntensity", "EconomyFactor", "Charter",
         "Reparations", "Served", "Rank", "RankName", "RankNameAt", "RealmTowns", "RealmHeld", "FiefCount", "Day", "Money", "Pay", "Defence", "Roll", "Strength", "StrengthLine",
-        "PeaceAnswer", "RisingNeighbours", "GiveTown", "BreakAway", "NationName", "LeadFaction", "NationOfFaction", "Betray" };
+        "PeaceAnswer", "RisingNeighbours", "GiveTown", "Givable", "GiveHome", "BreakAway", "NationName", "LeadFaction", "NationOfFaction", "Betray" };
 
     /// <summary>A member of KUO's <c>RealmApi</c> (KUO 3.8.0): a property when no arguments are given and one exists, else the method with that many
     /// parameters.</summary>

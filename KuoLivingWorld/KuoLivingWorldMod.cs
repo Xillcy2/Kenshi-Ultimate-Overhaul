@@ -167,7 +167,12 @@ public sealed class KuoLivingWorldMod : IMod
         try { peace = DrifterPeace.Install(c.Harmony); }
         catch (Exception e) { peace = $"off ({e.GetType().Name}: {e.Message})"; }
         if (peace != "on") c.LogError($"Drifters' peace {peace}: one Drifter's fight may turn a people against them all");
-        c.Log($"taken towns stay taken {keep}; Drifters keep out of feuds {peace}");
+        // (3.18.0) a taken town's banners are its holder's (Banners.cs)
+        string banners;
+        try { banners = Banners.Install(c.Harmony, c.Data); }
+        catch (Exception e) { banners = $"off ({e.GetType().Name}: {e.Message})"; }
+        if (banners != "on") c.LogError($"banners of taken towns {banners}: a taken town keeps its first owner's banners");
+        c.Log($"taken towns stay taken {keep}; Drifters keep out of feuds {peace}; banners follow the holder {banners}");
         MapLayer.NationColours = facts.File.Nations.SelectMany(n => n.Factions.Select(f => (Name: facts.FactionName(f), n.Colour)))
             .GroupBy(x => x.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => MapLayer.Hex(g.First().Colour), StringComparer.Ordinal);
 

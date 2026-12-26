@@ -50,6 +50,17 @@ sealed class Options
     [Setting("Days an army may march", Hint = "An assault that has not reached its town after this many days turns back.", Min = 1, Max = 10, Step = 1)]
     public int MarchDays { get; set; } = 4;
 
+    // (3.18.0) a nation with no town left could never raise an army again
+    [Setting("Fallen powers can return", Hint = "A power that has lost its last town, but still has a leader alive and free, rises in one of its own towns after the days below and drives the garrison out. Never in a town you hold or stand in. Needs \"Nations make war\". Off: it is gone for good.")]
+    public bool Comebacks { get; set; } = true;
+
+    [Setting("Days before a fallen power returns", Hint = "Game days it must be without a town before it may rise. It then rises within a few days. For 20 days after that no army storms the town.", Min = 5, Max = 120, Step = 5)]
+    public int ComebackDays { get; set; } = 30;
+
+    // (3.18.0) the flags on a taken town's buildings (Banners.cs)
+    [Setting("Banners follow the town's holder", Hint = "The banners on a town's walls and buildings are those of whoever holds it now. None when they have no banner of their own, for your own faction, and in ruins. Off: the banners of the town's first owner stay.")]
+    public bool HolderBanners { get; set; } = true;
+
     // (War by strength) how nations fight: by their strength, with skirmishes
     [Setting("Strength decides the war", Hint = "A nation storms towns only when it is strong enough; weaker ones raid and ambush patrols and caravans. Off: every nation storms towns as in 1.0.2.")]
     public bool ByStrength { get; set; } = true;

@@ -109,6 +109,10 @@ public static class View {
             kids.Add(N(x2, y2, vw, rh, "button", UiNodeKind.Button, $"Buy peace: {o.Name} ({o.Price} cats)", act, "mf:pay:" + o.Nation)); y2 += rh + gap;
             kids.Add(N(x2, y2, vw, rh, "button", UiNodeKind.Button, $"Hand back {o.Towns} {(o.Towns == 1 ? "town" : "towns")} to {o.Name}", act, "mf:back:" + o.Nation)); y2 += rh + gap;
         }
+        // (KUO 3.18.0) a town of yours whose own people have no town left: give it back to them
+        foreach (var gift in rv.Gifts.Take(2)) {
+            kids.Add(N(x2, y2, vw, rh, "button", UiNodeKind.Button, $"Give {gift.Name} to {Realm.Lower(gift.NationName)}", act, "mf:give:" + gift.Town)); y2 += rh + gap;
+        }
         if (rv.Frozen) { kids.Add(N(x2, y2, vw, rh, "button", UiNodeKind.Button, $"Rule {c.DisplayName} again", act, "mf:return")); y2 += rh + gap; }
 
         y = Math.Max(y, y2) + gap;
@@ -188,7 +192,7 @@ public static class View {
             case "return": Injector.Ctx.Enqueue(new RealmCommand { Tick = Injector.Ctx.Tick, Verb = "return" }); break;
             default:
                 if (verb.StartsWith("war:", StringComparison.Ordinal)) { var k = verb[4..]; if (!d.Enemies.Remove(k)) d.Enemies.Add(k); }
-                else if (verb.StartsWith("pay:", StringComparison.Ordinal) || verb.StartsWith("back:", StringComparison.Ordinal)
+                else if (verb.StartsWith("pay:", StringComparison.Ordinal) || verb.StartsWith("back:", StringComparison.Ordinal) || verb.StartsWith("give:", StringComparison.Ordinal)
                     || verb.StartsWith("settle:", StringComparison.Ordinal) || verb.StartsWith("unsettle:", StringComparison.Ordinal)) {
                     int colon = verb.IndexOf(':');
                     Injector.Ctx.Enqueue(new RealmCommand { Tick = Injector.Ctx.Tick, Verb = verb[..colon], Nation = verb[(colon + 1)..] });

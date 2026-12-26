@@ -171,6 +171,13 @@ internal static class Realm {
                 MadePeace(n, $"you handed back {string.Join(", ", towns.Select(t => Targets.Of(t)?.Name ?? t))}");
                 return $"Peace with {Name(n)}: their towns are theirs again when their areas next load.";
             }
+            case "give": {     // (KUO 3.18.0) n = the town: back to its own people, who have no town left
+                if (Gifts().FirstOrDefault(x => x.Town == n) is not { } gift) return null;
+                string why = Bridge.Realm<string>("GiveHome", n, Faction.Committed.DisplayName);
+                if (why.Length > 0) return $"{gift.Name} is not given: {why}.";
+                if (Faction.Committed.Enemies.Remove(gift.Nation)) { Faction.Draft.Enemies.Remove(gift.Nation); MadePeace(gift.Nation, $"you gave them back {gift.Name}"); }
+                return $"{gift.Name} belongs to {Lower(gift.NationName)} again when its area next loads.";
+            }
         }
         return null;
     }
@@ -225,12 +232,22 @@ internal static class Realm {
 
     // ---------------------------------------------------------------- what the tab shows (built on the simulation's side)
 
+    /// <summary>(KUO 3.18.0) A town of yours whose own nation has no town left and still has a leader.</summary>
+    internal sealed record Gift(string Town, string Name, string Nation, string NationName);
+    internal static string Lower(string name) => name.StartsWith("The ", StringComparison.Ordinal) ? "the " + name[4..] : name;
+    static List<Gift> Gifts() {
+        var list = new List<Gift>();
+        foreach (ITuple t in (System.Collections.IEnumerable)Bridge.Realm("Givable")) list.Add(new Gift((string)t[0], (string)t[1], (string)t[2], Name((string)t[2])));
+        return list;
+    }
+
     /// <summary>One nation the tab may offer to buy peace from, or to hand towns back to.</summary>
     internal sealed record PeaceOffer(string Nation, string Name, int Towns, long Price);
 
     /// <summary>A copy for the tab: the founding paths, the setting notes, the wars' notes, the peace offers, the rule state.</summary>
     internal sealed record View(string Head, string RiseWhy, bool RiseOk, long Charter, string BreakWhy, bool BreakOk, string BreakFrom, IReadOnlyList<string> Notes,
         IReadOnlyDictionary<string, string> WarNotes, IReadOnlyList<PeaceOffer> Offers, bool Frozen, string ServedName, IReadOnlyList<string> DoctrineTerms, string DoctrineWait) {
+        internal IReadOnlyList<Gift> Gifts { get; init; } = Array.Empty<Gift>();     // (KUO 3.18.0)
         public static readonly View Empty = new("", "", false, 0, "", false, "", Array.Empty<string>(), new Dictionary<string, string>(), Array.Empty<PeaceOffer>(), false, "",
             Array.Empty<string>(), "");
     }
@@ -276,6 +293,6 @@ internal static class Realm {
                 int towns = TownsFrom(n).Count; if (towns == 0) continue;
                 offers.Add(new PeaceOffer(n, Name(n), towns, Bridge.Realm<long>("Reparations", towns)));
             }
-        view = new View(head, riseWhy, riseOk, charter, breakWhy, breakOk, breakFrom, notes, warNotes, offers, frozen, served.Length > 0 ? Name(served) : "", terms, doctrineWait);
+        view = new View(head, riseWhy, riseOk, charter, breakWhy, breakOk, breakFrom, notes, warNotes, offers, frozen, served.Length > 0 ? Name(served) : "", terms, doctrineWait) { Gifts = c.Founded ? Gifts() : new List<Gift>() };
     }
 }

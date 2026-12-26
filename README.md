@@ -6,4 +6,4 @@ C# source snapshot of the overhaul entry point, living world, lookalike handling
 
 For the base game without Universal Wasteland Expansion, see [KUO Standalone](https://github.com/Xillcy2/Kenshi-Ultimate-Overhaul-Standalone) ([Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852999173)).
 
-This snapshot is the code of Kenshi Ultimate Overhaul 3.17.0, which needs MeitouClient 0.47.0 or newer.
+This snapshot is the code of Kenshi Ultimate Overhaul 3.18.0, which needs MeitouClient 0.48.0 or newer.

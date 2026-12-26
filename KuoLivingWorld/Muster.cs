@@ -187,6 +187,7 @@ sealed partial class Warfare
         if (HolderNation(g, site) != mu.Enemy) return $"{target} is no longer held by {enemy}";
         if (mu.Kind == OpKind.Siege)
         {
+            if (Shielded(mu.Town)) return $"the people of {target} have just risen and stand together";     // (3.18.0)
             if (LastTownKept(g, mu.Enemy)) return $"{target} is the last town of {enemy}, and they will not give it up";
             if (mu.Retake ? !CanRetake(g, mu.Town, mu.Nation) : !ConquestsOf(mu.Town).Any(c => c.Nation == mu.Nation)) return $"{target} cannot be theirs now";
             if (ByStrength(options()) && takenOn.TryGetValue(mu.Town, out int taken) && chronicle.Day - taken < Math.Max(0, facts.File.WarRules.ConquestCooldownDays))

@@ -82,6 +82,13 @@ static class RealmApi
         p.War.SetTownConqueror(p.Game, town, nation);
     }
 
+    /// <summary>(3.18.0) The towns of the player's power whose own nation has no town left and still has a leader, by town id.</summary>
+    internal static (string Town, string Name, string Nation)[] Givable() => Ps is { } p && O.Wars ? [.. p.War.Givable(p.Game)] : [];
+
+    /// <summary>(3.18.0) Gives such a town back to its own nation, which no one storms for a while (<see cref="Warfare.ShieldDays"/>). Empty when done,
+    /// else why not.</summary>
+    internal static string GiveHome(string town, string giver) => Ps is { } p ? p.War.GiveHome(p.Game, town, giver) : "the world is not ready";
+
     /// <summary>Breaking away: the fiefs the player governs for the nation served become the towns of the player's power (their markers move now; each
     /// town turns when its area next loads). The service itself is ended by the caller (Career.Serve with the power). Returns the towns.</summary>
     internal static IReadOnlyList<string> BreakAway()
