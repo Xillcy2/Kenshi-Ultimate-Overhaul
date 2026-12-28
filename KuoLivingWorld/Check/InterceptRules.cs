@@ -91,7 +91,7 @@ static class InterceptRules
         var (atk, ac) = March("big");
         BreakIt(atk, ac);
         Check(atk.K.Merit.Values.All(v => v == 0) && !News(atk, "for breaking the march"), "serving the nation that marched: nothing");
-        var (other, oc) = March("small");
+        var (other, oc) = March("small", o: new Options { HelpPowers = false });      // (3.23.0) with it on, a request may pay: FriendRules
         BreakIt(other, oc);
         Check(other.K.Merit.Values.All(v => v == 0), "serving another enemy of the marching nation: nothing");
         var (none, nc) = March("");

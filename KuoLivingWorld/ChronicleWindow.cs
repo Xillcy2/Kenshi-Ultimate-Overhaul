@@ -34,11 +34,11 @@ sealed class ChronicleView(UiRegistration r)
     readonly Dictionary<string, string> styles = new(StringComparer.Ordinal);
     string? actClose, actTab, actPage, actServe, actFull, actFold, actHudTab, actHudPage, actHideWarning;
     // (1.2.0) the Career page's sections and acts
-    string? actCareerTab, actCall, actRecruit, actArm, actAlly, actCallRecruiter, actCancelRecruiter, actSortie;
+    string? actCareerTab, actCall, actRecruit, actArm, actAid, actAlly, actCallRecruiter, actCancelRecruiter, actSortie;
     int tab, page, hudPage, careerTab;
-    static readonly string[] CareerTabsFive = ["Service", "Call an assault", "Recruits and arms", "Alliances", "Earning merit"];
+    static readonly string[] CareerTabsFive = ["Service", "Call an assault", "War chest", "Alliances", "Earning merit", "Other powers"];
     // (3.10.0) with musters or ambushes in the facts (the normal KUO's), a sixth: Field orders, before Earning merit
-    static readonly string[] CareerTabsSix = ["Service", "Call an assault", "Recruits and arms", "Alliances", "Field orders", "Earning merit"];
+    static readonly string[] CareerTabsSix = ["Service", "Call an assault", "War chest", "Alliances", "Field orders", "Earning merit", "Other powers"];
     static bool FieldOrdersShown => KuoLivingWorldMod.Facts?.File is { } f && (f.Muster is not null || f.Sortie is not null);
     static string[] CareerTabs => FieldOrdersShown ? CareerTabsSix : CareerTabsFive;
     /// <summary>The section a Career tab shows: 4 Field orders, 5 Earning merit (without Field orders, the fifth tab is Earning merit).</summary>
@@ -75,6 +75,7 @@ sealed class ChronicleView(UiRegistration r)
         actCall = r.RegisterAction("call", a => Send(t => new CallAssaultCommand(a.Argument) { Tick = t }));
         actRecruit = r.RegisterAction("recruit", a => Send(t => new RecruitCommand(Int(a.Argument)) { Tick = t }));
         actArm = r.RegisterAction("arm", _ => Send(t => new ArmCommand { Tick = t }));
+        actAid = r.RegisterAction("aidpower", a => { var p = (a.Argument ?? "").Split('|'); if (p.Length == 2) Send(t => new AidPowerCommand(p[0], Int(p[1])) { Tick = t }); });
         actAlly = r.RegisterAction("ally", a => Send(t => new AllianceCommand(a.Argument) { Tick = t }));
         actSortie = r.RegisterAction("sortie", a => Send(t => new SortieCommand(a.Argument) { Tick = t }));
         r.Contribute(UiSlots.Overlay, Build);
@@ -373,6 +374,7 @@ sealed class ChronicleView(UiRegistration r)
                 if (v.Field.Muster.Length > 0) Text("Musters:", v.Field.Muster);
                 if (v.Field.Sortie.Length > 0) Text("Ambushes:", v.Field.Sortie);
                 break;
+            case 6: Text("Other powers:", h.Friends); break;      // (3.23.0)
             case 5:
                 // (3.2.0) every way to earn merit, from the facts (never changed after the load) and the live settings
                 list.Add(("Earning merit:", null, "section"));
@@ -402,6 +404,8 @@ sealed class ChronicleView(UiRegistration r)
             if (hand.Arms.Length > 0) rows.Add((hand.Arms, actArm, ""));
         }
         else if (careerTab == 3) rows.AddRange(hand.Partners.Select(p => (p.Label, p.Label.StartsWith("Ally:", StringComparison.Ordinal) ? actAlly : null, p.Partner)));
+        else if (Section(careerTab) == 6)      // (3.23.0) a friendly power without room is a line, not a button
+            rows.AddRange((hand.FriendOffers ?? []).Select(f => (f.Label, f.Men > 0 ? actAid : null, $"{f.Nation}|{f.Men}")));
         else if (Section(careerTab) == 4 && PoliticsSystem.Current?.WarView.Field is { } field)
         {
             // (3.10.0) Field orders: the towns to lie in wait near, or call the ambush off
@@ -412,7 +416,7 @@ sealed class ChronicleView(UiRegistration r)
         {
             if (top > h - 80 * s) break;
             if (action is null) win.Children.Add(Node(10 * s, top, w - 20 * s, row, Style("muted", s), UiNodeKind.Label, label));
-            else win.Children.Add(Node(10 * s, top + 1 * s, Math.Min(w - 20 * s, 620 * s), row - 2 * s, Style("button", s), UiNodeKind.Button, label, action, argument));
+            else win.Children.Add(Node(10 * s, top + 1 * s, Math.Min(w - 20 * s, (Section(careerTab) == 6 ? 880 : 620) * s), row - 2 * s, Style("button", s), UiNodeKind.Button, label, action, argument));
             top += row;
         }
         return top;

@@ -283,6 +283,7 @@ static class LongRun
         var watch = Stopwatch.StartNew();
         long ticks = 0;
         double lastDayMs = 0;
+        int dayN = 0;
         int faults = 0;
         var faultLines = new List<string>();
         while (world.GameHours < end)
@@ -371,6 +372,18 @@ static class LongRun
             if (world.GameHours >= nextDay)
             {
                 nextDay += 24;
+                // (3.23.0) LR_SERVE: the player serves this nation from the first day; LR_DONATE: a friend's ranks are filled every day, through the
+                // Career page's own commands (the purse is filled first)
+                void Order(string type, params object[] args)
+                {
+                    var c = (SimCommand)Activator.CreateInstance(sys.GetType().Assembly.GetType("KuoLivingWorld." + type)!, args)!;
+                    typeof(SimCommand).GetProperty("Tick")!.SetValue(c, world.Tick);
+                    world.Commands.Enqueue(c);
+                }
+                if (Environment.GetEnvironmentVariable("LR_SERVE") is { Length: > 0 } lrServe && dayN == 0) Order("ServeCommand", lrServe);
+                if (Environment.GetEnvironmentVariable("LR_DONATE") is { Length: > 0 } lrDonate && dayN > 0)
+                    foreach (var to in lrDonate.Split(',')) { world.Player.Money = 1_000_000; Order("AidPowerCommand", to, 1000); }
+                dayN++;
                 double ms = watch.Elapsed.TotalMilliseconds;
                 var (won, lost, open) = Tally(sys);
                 Console.WriteLine($"day       {Math.Floor(world.GameHours / 24)}: {ticks} ticks, {(ms - lastDayMs) / 1000:F0} s for the day; assaults won {won}, lost {lost}, under way {open}; " +
@@ -406,6 +419,7 @@ static class LongRun
         foreach (var x in aidNews) Console.WriteLine($"aid       {x}");
         foreach (var l in WarLines(sys)) Console.WriteLine($"wars      {l}");
         foreach (var n in news.Where(n => n.Kind is NewsKind.War or NewsKind.Skirmish).TakeLast(60)) Console.WriteLine($"news      day {n.Day} {n.Hour:00}:00 {n.Text}");
+        foreach (var n in news.Where(n => n.Kind == NewsKind.Career).TakeLast(60)) Console.WriteLine($"career    day {n.Day} {n.Hour:00}:00 {n.Text}");
         Console.WriteLine($"result    {faults} engine fault(s) in ticks{(faults > 0 ? " (MeitouClient's own code, listed above; not the mod's)" : "")}");
         // (Task 5.4, F11) towns that went back to a holder they lost within the window; with --max-flips more than that fails the run
         var flips = Flips(changes.Select(c => (c.Hours, c.Site, c.Town, c.From, c.To)), FlipDays);

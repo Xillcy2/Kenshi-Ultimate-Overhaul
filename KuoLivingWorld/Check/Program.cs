@@ -19,6 +19,7 @@ static class Program
             "rules" => Rules.Run() | WarRulesCheck.Run() | HandRules.Run() | InterceptRules.Run() | Hud.Run() | UiFrame.Run() | SettingsCheck.Run() | DataCheckRun.Run() | FateCheckRun.Run() | ImportRules.Run() | BalanceRules.Run() | ChronicleSites.Run() | RetakeCheck.Run() | FlipRules.Run() | AidRules.Run() | BeatenHook.Run() | FieldOrderRules.Run() | AllyRules.Run() | ComebackRules.Run(),
             "balance" => BalanceRules.Run(),
             "aid" => AidRules.Run(),
+            "friends" => FriendRules.Run(),
             "allies" => AllyRules.Run(),
             "fieldorders" => FieldOrderRules.Run(),
             "beatenhook" => BeatenHook.Run(),

@@ -120,6 +120,7 @@ sealed class Career
     {
         if (!options().CareerOn || a.Kind == OpKind.Relief) return;      // (3.11.0) an ally's relief column earns no one merit
         string town = facts.TownsByRecord.GetValueOrDefault(a.Town)?.Name ?? a.Town;
+        if (a.Friend.Length > 0) FriendBattle(g, a, town, victory);      // (3.23.0) neither side is the nation served
         if (!a.PlayerSaw)
         {
             Intercepted(g, a, town, victory);
@@ -151,6 +152,27 @@ sealed class Career
             if (victory) GrantFief(g, a.Town, a.Nation);
         }
         else if (served == a.Enemy && !victory) Add(g, a.Enemy, R.MeritDefence, $"for holding {town}");
+    }
+
+    /// <summary>(3.23.0) What the nation served pays for standing with its friend in a battle that friend wins.</summary>
+    internal int FriendMerit(Assault a) => a.Kind == OpKind.Raid ? R.MeritRaid : a.Friend == a.Nation ? R.MeritAssaultWon : R.MeritDefence;
+
+    /// <summary>(3.23.0, Friends.cs) A battle the nation served asked the player to join, on the side of a friend, has ended. Paid only when the attackers
+    /// fought near the player's people (in the town, or a march on the friend's town broken on the road). A lost attack pays what the nation's own does.</summary>
+    void FriendBattle(IWar g, Assault a, string town, bool victory)
+    {
+        if (!options().HelpPowers || served.Length == 0 || served == PlayerPower || served == a.Nation || served == a.Enemy || AtWar(served, a.Friend)) return;
+        bool attacking = a.Friend == a.Nation, won = attacking ? victory : !victory;
+        bool road = !a.PlayerSaw && a.Broken && a.AtTarget < 0 && !attacking;
+        if (!a.PlayerFought || !(a.PlayerSaw || road)) return;
+        string who = Lower(NationName(a.Friend));
+        if (!won)
+        {
+            if (attacking) Add(g, served, a.Kind == OpKind.Raid ? R.MeritRaid / 3 : R.MeritAssaultLost, $"for standing with {who} at {town}");
+            return;
+        }
+        Add(g, served, road && a.Kind != OpKind.Raid ? R.MeritIntercept : FriendMerit(a), $"for standing with {who} {(road ? $"on the road to {town}" : $"at {town}")}");
+        if (facts.NationsByKey.TryGetValue(a.Friend, out var f) && f.LeadFaction.Length > 0) g.AddPlayerRelation(f.LeadFaction, facts.File.Influence.FriendRelation);
     }
 
     /// <summary>(1.3.0) A march broken before it reached its town (the engine defeated it: its lead squad all down; or no man of it stood), whose lead

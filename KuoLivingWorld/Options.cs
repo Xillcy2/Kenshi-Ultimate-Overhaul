@@ -121,6 +121,10 @@ sealed class Options
     [Setting("Pay for recruits and arms", Hint = "Your money can put recruits in the ranks of the nation you serve and arm its men (Career > Full).")]
     public bool WarChest { get; set; } = true;
 
+    // (3.23.0, a Discord request: "help out ideologically aligned smaller factions ... missions ... contribute cats to their cause")
+    [Setting("Help other powers", Hint = "Your money can put recruits in the ranks of a power you do not serve (Career > Other powers), and the nation you serve may ask you to stand with a friendly power in a siege or raid, for merit. Off: you can help only the nation you serve.")]
+    public bool HelpPowers { get; set; } = true;
+
     [Setting("Alliances you broker", Hint = "From the rank of Commander you may broker an alliance of the nation you serve with another enemy of its enemy (Career > Full).")]
     public bool Alliances { get; set; } = true;
 

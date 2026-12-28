@@ -166,7 +166,7 @@ static class UiFrame
             frame = Arrange();
         }
         Check(frame.Any(c => c.Caption == "Serve" && c.Argument == "shek-kingdom" && c.Action.Length > 0), $"{label}: Career offers Shek service");
-        foreach (string section in (string[])["Service", "Call an assault", "Recruits and arms", "Alliances", "Earning merit"])
+        foreach (string section in (string[])["Service", "Call an assault", "War chest", "Alliances", "Other powers", "Earning merit"])
         {
             Check(Click(frame, section, window: true), $"{label}: the Career page's {section} section is there to click");
             frame = Arrange();

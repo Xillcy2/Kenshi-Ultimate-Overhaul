@@ -137,6 +137,7 @@ sealed class Assault
     public double HandMen;            // its men the player's blows already booked as the nation's losses (its end books only the rest)
     // (3.9.0, save version 6)
     public string Answers = "";       // a strike on a second front: the nation of its common cause whose fight it answers
+    public string Friend = "";        // (3.23.0, save version 12) the side the nation served asked the player to stand with ("" = not asked)
     public bool Defending;            // that nation was besieged (else it marched on the same enemy)
     public bool Broken;               // not saved: the engine defeated it, or no man of it stands; read by the career when it ends
 }
@@ -158,7 +159,7 @@ sealed class Assault
 /// </summary>
 sealed partial class Warfare
 {
-    internal const int SaveVersion = 11;
+    internal const int SaveVersion = 12;
     readonly Facts facts;
     readonly Chronicle chronicle;
     readonly Func<Options> options;
@@ -821,6 +822,7 @@ sealed partial class Warfare
         if (kind == OpKind.Siege) JoinAllies(g, a, site, day);
         if (kind == OpKind.Siege && answers.Length == 0) AnswerCalls(g, a, site, day);     // (3.9.0) a strike answers no further calls
         if (kind is OpKind.Siege or OpKind.Raid) CallRelief(g, a, site, day);              // (3.11.0) allies of the player come to its aid
+        AskForFriend(g, a, site, day);                     // (3.23.0) a battle of a power the served nation is friendly with
         return null;
     }
 
@@ -1488,6 +1490,7 @@ sealed partial class Warfare
             foreach (int i in brokenOut) h.Add(i);
         }
         ComebackHash(ref h);         // (3.18.0) nothing without a fallen nation or a shield
+        FriendsHash(ref h);          // (3.23.0) nothing before the first request
     }
 
     internal void Write(BinaryWriter w)
@@ -1496,8 +1499,9 @@ sealed partial class Warfare
         // (3.18.0) version 10 only with a nation that waits for a way back, or a shielded town; it always has version 9's block and its flag
         bool comeback = ComebackSaved;
         bool added = facts.File.Wars.Any(x => x.Added);     // (3.20.0) version 11: version 10, its wars numbered with the ones 3.20.0 added
-        if (added) comeback = true;
-        w.Write(added ? SaveVersion : comeback ? 10 : reports.Count > 0 ? 9 : FieldOrdersSaved ? 8 : 6);
+        bool friends = FriendsSaved;                         // (3.23.0) version 12: a request to stand with a friend was made; it has every block before it
+        if (added || friends) comeback = true;
+        w.Write(friends ? SaveVersion : added ? 11 : comeback ? 10 : reports.Count > 0 ? 9 : FieldOrdersSaved ? 8 : 6);
         w.Write(declared);
         w.Write(won);
         w.Write(lost);
@@ -1548,6 +1552,7 @@ sealed partial class Warfare
             MusterCauseWrite(w);     // version 8 (3.10.5): the cause a mustered second front answers
         }
         if (comeback) ComebackWrite(w);     // version 10 (3.18.0)
+        if (friends) FriendsWrite(w, added);        // version 12 (3.23.0)
         // (KUO Standalone, Task 5.3) the waiting wars that broke out, only when the facts have a waiting war (a game without one writes the bytes it
         // always did). Keep it last, after every versioned part (a later version's data goes before it): it is found by its magic, not a version.
         if (HasWaiting)
@@ -1643,12 +1648,13 @@ sealed partial class Warfare
         }
         AidRead(r, v);
         ReadReports(r, v);
-        bool legacyOrders = v < 9, comeback = v >= 10;
+        bool legacyOrders = v < 9, comeback = v >= 10, friends = v >= 12;
         if (!legacyOrders && !r.ReadBoolean()) v = 6;
         MusterRead(r, v);        // (3.10.0) version 7; older blocks start them empty
         SortieRead(r, v);
         MusterCauseRead(r, v);   // (3.10.5) version 8
         ComebackRead(r, comeback);   // (3.18.0) version 10; older blocks start the clocks at the first day after the load
+        if (FriendsRead(r, friends) is { } numbered) before = !numbered;     // (3.23.0) version 12 says whether its wars have 3.20.0's numbers
         if (legacyOrders)
         {
             // Pre-intelligence saves already gave the troops these destinations.

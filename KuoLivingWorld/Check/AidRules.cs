@@ -108,7 +108,8 @@ static class AidRules
     /// musters first, as any march of its own; the cause is in the summons and in the march; the strike counts when it marches.</summary>
     static void SecondFrontMusters()
     {
-        var r = Make(muster: new MusterRules(), serve: "third", partyX: 180000);
+        // (3.23.0) no requests here: the version 7 block below is cut from the end of the save
+        var r = Make(new Options { HelpPowers = false }, muster: new MusterRules(), serve: "third", partyX: 180000);
         while (r.W.MustersNow.Count == 0 && r.G.GameHours < 48) { r.G.GameHours += 0.1; r.C.Step(r.G); r.W.Watch(r.G); r.W.FieldOrders(r.G); }
         var mu = r.W.MustersNow.FirstOrDefault(m => m.Nation == "third");
         bool summoned = mu is { Answers: "small", Defending: true, Town: "B2", At: "T1", Kind: OpKind.Raid };

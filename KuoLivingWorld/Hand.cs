@@ -29,7 +29,8 @@ sealed class Alliance
 /// <summary>(1.2.0) What the Career page offers now (an immutable copy the tick publishes): the call, the war chest, the alliances; each with a
 /// status line that says what is possible or why not.</summary>
 sealed record HandView(string Call, IReadOnlyList<(string Town, string Label)> Targets, string Chest, IReadOnlyList<(int Men, string Label)> Offers,
-    string Arms, string Allies, IReadOnlyList<(string Partner, string Label)> Partners)
+    string Arms, string Allies, IReadOnlyList<(string Partner, string Label)> Partners,
+    string Friends = "", IReadOnlyList<(string Nation, int Men, string Label)>? FriendOffers = null)
 {
     internal static readonly HandView Empty = new("", [], "", [], "", "", []);
 }
@@ -780,7 +781,8 @@ sealed partial class Warfare
                     : $"{NationName(p)}: {why}"));
         }
         if (lines.Count > 0) allies = string.Join(" ", lines) + " " + allies;
-        return new HandView(call, targets, chest, offers, arms, allies, partners);
+        var friends = FriendsView(g, o);      // (3.23.0)
+        return new HandView(call, targets, chest, offers, arms, allies, partners, friends.Text, friends.Offers);
     }
 
     void HandLines(IPolitics g, Options o, List<string> list)

@@ -646,6 +646,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
                 else if (c is CallAssaultCommand call) War.Call(game, call.Town);
                 else if (c is RecruitCommand rc) War.Recruit(game, rc.Men);
                 else if (c is ArmCommand) War.Arm(game);
+                else if (c is AidPowerCommand ap) War.AidPower(game, ap.Nation, ap.Men);     // (3.23.0) Career > Other powers
                 else if (c is AllianceCommand ac) War.Broker(game, ac.Partner);
                 else if (c is SortieCommand sc) War.LieInWait(game, sc.Town);       // (3.10.0) Career > Field orders
                 else continue;

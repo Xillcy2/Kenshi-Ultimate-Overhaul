@@ -403,6 +403,16 @@ sealed record InfluenceRules
     public long RecruitPrice { get; init; } = 400;
     public int RecruitStep { get; init; } = 10;
     public double RecruitCap { get; init; } = 0.5;
+    /// <summary>(3.23.0, Friends.cs) A power the player does not serve takes at least this many recruits; days between requests to stand with one;
+    /// what a won battle beside it adds to its relation; a small power has less than this share of the strongest nation's strength. Not in the design
+    /// files: these are the numbers. (120 men: Standalone's Flotsam Ninjas, strength 17, reach the 143 that storms weak towns; 100 left them at 139.)</summary>
+    public double FriendCapMin { get; init; } = 120;
+    public double FriendSmall { get; init; } = 0.34;
+    /// <summary>(3.23.0) Nations no one asks the player to stand with: the Reavers keep slaves, and the game holds them hostile to none of those who
+    /// would ask. The player may still pay for their recruits.</summary>
+    public List<string> FriendNever { get; init; } = ["reavers"];
+    public int FriendAskDays { get; init; } = 4;
+    public float FriendRelation { get; init; } = 3;
     public double RecruitDecay { get; init; } = 0.03;
     public long ArmsPrice { get; init; } = 20000;
     public double ArmsBonus { get; init; } = 0.15;
