@@ -24,7 +24,7 @@ namespace KuoLivingWorldCheck;
 /// walk-away and loaded again. Each step prints the leader's registry entry (state, claimed, in the world), his platoon (home town, kept, from a save,
 /// refused) and the home town's record. Nothing is written but the console.
 /// </summary>
-static class JailRun
+static partial class JailRun
 {
     static World? s_current;
 

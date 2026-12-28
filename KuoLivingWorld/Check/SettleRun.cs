@@ -112,6 +112,8 @@ static class SettleRun
             return 0;
         }
         if (args.Contains("--beaten")) return Beaten();
+        if (args.Contains("--giveback")) return GiveBacks();
+        if (args.Contains("--outpost")) return Outpost();
         if (args.Contains("--visit")) return Visit(args[Array.IndexOf(args, "--visit") + 1]);
         if (args.Contains("--scan")) return Scan();
         if (args.Contains("--take")) return Take(args[Array.IndexOf(args, "--take") + 1]);
@@ -164,6 +166,7 @@ static class SettleRun
                 war.GetType().GetMethod("SetTownConqueror", Any)!.Invoke(war, [game, rec, null]);
                 string? now = (string?)next.Invoke(game, [t]);
                 Console.WriteLine($"          {setup.Data.Sites[t].Record.Name}: no conqueror -> {(now is null ? "no change" : $"{setup.Db.Find(now)?.Name} [{now}]")}; site faction {setup.Data.SiteFactions[t]}, you {me}");
+                if (args.Contains("--why")) Why(t);
                 war.GetType().GetMethod("SetTownConqueror", Any)!.Invoke(war, [game, rec, mine]);
             }
             // the first town that can be theirs again (some have a table that keeps them from it)
@@ -202,6 +205,42 @@ static class SettleRun
             return End("visit");
         }
 
+        // (3.22.0, "They recently took Narko's Trap. I came to check it out, but got attacked") --outpost: a rival takes a closed military post, and the
+        // player, on good terms with it (30: a friend, not an ally), stands among its guards for an hour and a half. Who of them turns on the player?
+        int Outpost()
+        {
+            var war = P<object>(sys, "War"); int s = Enumerable.Range(0, setup.Data.Sites.Count).First(x => setup.Data.Sites[x].Record.Name == "Narko's Trap");
+            string rec = setup.Data.Sites[s].Record.Id, shek = "11624-Dialogue (10).mod";
+            war.GetType().GetMethod("SetTownConqueror", Any)!.Invoke(war, [game, rec, "shek-kingdom"]); w.RunTick(); Settle(s);
+            Line(setup.Db.Find(Version(s))?.Name.Contains("Shek") == true, $"the Shek hold it: {setup.Db.Find(Version(s))?.Name}, open to visitors: {setup.Db.Find(Version(s))?.GetBool("is public")}");
+            var you = JailRun.Player(w); var at = setup.Data.Sites[s].Position;
+            int sf = Enumerable.Range(0, setup.Data.Relations.Count).First(f => setup.Data.Relations.Factions[f].Id == shek), pf = Enumerable.Range(0, w.Characters.HighWater).Where(i => w.Characters.Next[i].Alive && w.Characters.Cold(i) is { IsPlayer: true }).Select(i => w.Characters.Cold(i)!.Faction).First();
+            setup.Data.Relations.Set(pf, sf, 30); setup.Data.Relations.Set(sf, pf, 30);
+            w.Commands.Enqueue(new DebugTeleport(you, new Vector3(at.X, setup.Walk.GroundHeight(at.X, at.Z), at.Z)) { Tick = w.Tick }); w.Commands.Enqueue(new FocusCommand(at) { Tick = w.Tick });
+            int Gate() => Enumerable.Range(0, w.Characters.HighWater).FirstOrDefault(i => w.Characters.Next[i].Alive && w.Characters.Cold(i) is { IsPlayer: false } c && c.Faction == sf && c.RecordId is { } id && setup.Db.Find(id)?.Name.StartsWith("Gate Guard") == true && Vector3.Distance(w.Characters.Next[i].Position, at) < 3000, -1);
+            JailRun.Until(w, 0.3, () => { typeof(World).GetProperty("ViewPosition", Any)!.SetValue(w, at); return false; }); bool met = false;
+            if (Gate() is >= 0 and var gg) { met = true; var gp = w.Characters.Next[gg].Position; w.Commands.Enqueue(new DebugTeleport(you, gp + new Vector3(15, 0, 0)) { Tick = w.Tick }); Console.WriteLine($"          beside {w.Characters.Cold(gg)!.Name}, {Vector3.Distance(gp, at):0} from the centre"); }
+            Line(met, "the visitor stands beside the gate guard");
+            var sim = typeof(World).Assembly; var rule = sim.GetTypes().First(x => x.Name == "SightCrimes").GetMethod("TownIntruder", Any)!; int seen = 0, asked = 0; int gate = Gate();
+            var foes = new SortedSet<string>(); int guards = 0; double first = -1, t0 = w.GameHours;
+            JailRun.Until(w, 1.5, () =>
+            {
+                typeof(World).GetProperty("ViewPosition", Any)!.SetValue(w, at); int near = 0;
+                for (int i = 0; i < w.Characters.HighWater; i++)
+                {
+                    if (!w.Characters.Next[i].Alive || w.Characters.Cold(i) is not { IsPlayer: false } c || c.Faction != sf) continue;
+                    var p = w.Characters.Next[i].Position; if (Vector2.Distance(new(p.X, p.Z), new(at.X, at.Z)) < 1500) near++;
+                    if (c.InCombat && you.Any(y => w.Characters.TryResolveNext(y, out int m) && (w.Characters.Cold(m)!.InCombat || w.Characters.Cold(m)!.Medical is { Incapacitated: true }))) { foes.Add(c.Name); if (first < 0) first = w.GameHours - t0; }
+                }
+                if (gate >= 0 && w.Characters.TryResolveNext(you[0], out int me)) { asked++; if ((bool)rule.Invoke(null, [w, setup.Data, gate, w.Characters.Cold(gate), me, w.Characters.Cold(me)])!) seen++; }
+                guards = Math.Max(guards, near); return false;
+            });
+            Line(guards > 0, $"{guards} Shek are there");
+            Line(asked > 0 && seen == 0, $"the gate guard never takes the visitor for an intruder ({seen} of {asked} looks)");
+            Line(foes.Count == 0, $"none of them attacks a friend ({foes.Count} did{(first < 0 ? "" : $", the first after {first:0.00} h")}: {string.Join(", ", foes)})");
+            return End("outpost");
+        }
+
         int Scan()
         {
             var can = sites.Where(s => InRuins(s) || facts.TownsByRecord[setup.Data.Sites[s].Record.Id].Rows.Any(r => r is { Condition: "ruined" } && setup.Db.Find(r.Record) is not null && Nobodys(r.Record, r.Faction))).ToList();
@@ -235,6 +274,68 @@ static class SettleRun
             Line(done > 20, $"{done} towns put in ruins by their own table, then settled");
             Line(wrong.Count == 0, $"  the engine gives every one of them to the player, as the chronicle foretells ({wrong.Count} not: {string.Join("; ", wrong)})");
             return End("scan");
+        }
+
+        // (3.22.0) --giveback: every town of three nations is taken by the player's power (its area loaded, so the version changes), then asked and given
+        // back: with every leader free, and again with each town's own rulers gone. What the button says (CanRetake) must be what giving it back does,
+        // asking must change nothing, and the engine must put its own people there.
+        int GiveBacks()
+        {
+            var war = P<object>(sys, "War"); var mine = T("Ids").GetField("NationKey", Any)!.GetValue(null);
+            object? W(string n, params object?[] a) => war.GetType().GetMethod(n, Any)!.Invoke(war, a);
+            var leaders = facts.File.Leaders;
+            foreach (string nation in new[] { "holy-nation", "shek", "united-cities" })
+            {
+                var n = facts.NationsByKey.Values.First(x => x.Key.StartsWith(nation.Split('-')[0]));
+                var own = Enumerable.Range(0, setup.Data.Sites.Count).Where(s => facts.TownsByRecord.TryGetValue(setup.Data.Sites[s].Record.Id, out var t)
+                    && t.Faction is { } f && n.Factions.Contains(f) && targets.ContainsKey(t.Town) && !InRuins(s)).GroupBy(s => setup.Data.Sites[s].Record.Id).Select(x => x.First()).ToList();
+                foreach (bool gone in new[] { false, true })
+                {
+                    if (gone) foreach (var l in leaders.Where(l => l.Faction is { } f && n.Factions.Contains(f)).Skip(1)) Unique(l.Id, 0);
+                    int yes = 0, no = 0; var wrong = new List<string>(); var refused = new List<string>();
+                    foreach (int s in own)
+                    {
+                        string rec = setup.Data.Sites[s].Record.Id;
+                        W("SetTownConqueror", game, rec, mine); w.RunTick(); Settle(s);
+                        if (Version(s) != P<string>(targets[rec], "Version")) { wrong.Add($"{Name(s)}: not taken ({setup.Db.Find(Version(s))?.Name})"); continue; }
+                        long v = w.Uniques.Version;
+                        bool said = (bool)W("CanRetake", game, rec, n.Key)!;
+                        if (w.Uniques.Version != v) wrong.Add($"{Name(s)}: asking changed the world");
+                        bool did = (bool)W("GiveBack", game, n.Key, s, rec)!;
+                        w.RunTick(); Settle(s);
+                        bool theirs = setup.Data.FactionRecord(setup.Data.FactionOfSite(s)).Id is var now && n.Factions.Contains(now);
+                        if (said != did || did != theirs) wrong.Add($"{Name(s)}: offered {said}, given {did}, theirs {theirs} ({setup.Db.Find(Version(s))?.Name})");
+                        if (did) yes++; else { no++; refused.Add(Name(s)); }
+                        W("SetTownConqueror", game, rec, null); w.RunTick(); Settle(s);
+                    }
+                    Line(wrong.Count == 0 && (gone || no == 0), $"{n.Name}, {(gone ? "all but one leader gone" : "every leader free")}: {own.Count} towns taken, {yes} given back, {no} refused and not offered{(wrong.Count > 0 ? "; WRONG " + string.Join("; ", wrong) : "")}{(no > 0 && !gone ? ": " + string.Join(", ", refused) : "")}");
+                    if (gone) foreach (var l in leaders.Where(l => l.Faction is { } f && n.Factions.Contains(f)).Skip(1)) Unique(l.Id, 1);
+                }
+            }
+            return End("giveback");
+        }
+
+        // --why: what the version in place can turn into, and for each the conditions that fail now
+        void Why(int s)
+        {
+            string from = Version(s);
+            Console.WriteLine($"            from {setup.Db.Find(from)!.Name} [{from}]");
+            foreach (var l in setup.Db.Find(from)!.GetReferences("override town"))
+            {
+                if (setup.Db.Find(l.TargetStringId) is not { } r) continue;
+                var gates = TownData.From(r).WorldState.DistinctBy(g => g.Id).ToList(); var bad = new List<string>();
+                foreach (var g in gates)
+                {
+                    if (setup.Db.Find(g.Id) is not { } wr) continue;
+                    var d = WorldEventStateData.From(setup.Db, wr);
+                    int Now(string c) => (int?)w.Uniques.Find(c)?.State ?? 1;
+                    bool holds = d.NpcIs.All(c => Now(c.Character) == c.State) && d.NpcIsNot.All(c => Now(c.Character) != c.State);
+                    if (holds == (g.V0 == 1)) continue;
+                    string C(IReadOnlyList<(string Character, int State)> x, string op) => string.Concat(x.Select(c => $" {setup.Db.Find(c.Character)?.Name}{op}{c.State}(now {Now(c.Character)})"));
+                    bad.Add($"({g.V0}:{d.Name}{C(d.NpcIs, "=")}{C(d.NpcIsNot, "!=")})");
+                }
+                Console.WriteLine($"              -> {r.Name} [{l.TargetStringId}] {gates.Count} conditions, not met {bad.Count}: {string.Join(" & ", bad)}");
+            }
         }
 
         // every version of a town, its conditions and which hold now (printed for a town that goes to the wrong people)

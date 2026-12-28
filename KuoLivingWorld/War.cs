@@ -15,6 +15,9 @@ readonly record struct AssaultLook(int Phase, double PhaseStart, int Men, int St
 /// </summary>
 interface IWar : IPolitics
 {
+    /// <summary>(3.22.0) The record the site's next zone load would give if the conquest markers in <paramref name="alive"/> lived again; null: it stays
+    /// as it is. Only asked: nothing changes.</summary>
+    string? SiteFreed(int site, IReadOnlySet<string> alive);
     /// <summary>Starts a war assault (the faction's FACTION_CAMPAIGN) at a placed town through the engine's own start, with <paramref name="forces"/> as
     /// its <c>num forces</c> (0: the record's own) times <paramref name="scale"/> (3.8.0, <see cref="Warfare.SpawnScale"/>): the instance id, or -1 with
     /// a reason (too weak, no home town).</summary>
@@ -268,6 +271,13 @@ sealed partial class Warfare
         return h.Condition == "ruined" ? null : facts.NationOf(h.Faction)?.Key;
     }
 
+    /// <summary>The nation that would hold a site as the given record (null: as the one in place).</summary>
+    string? HolderNation(IPolitics g, int site, string? record)
+    {
+        var h = chronicle.HoldingAs(g, site, record);
+        return h.Condition == "ruined" ? null : facts.NationOf(h.Faction)?.Key;
+    }
+
     /// <summary>The nation a table town belongs to by its placed record (whose it is when no one has taken it).</summary>
     string? OwnNation(string town) => facts.TownsByRecord.TryGetValue(town, out var t) ? facts.NationOf(t.Faction)?.Key : null;
 
@@ -513,6 +523,7 @@ sealed partial class Warfare
             }
         }
         BreakOut(g);
+        FallenHeld(g, day, o);
         Abandon(g);
         EndHeldAgain(g);
         Comebacks(g, day, o);    // (3.18.0) a nation with no town left rises in one of its own
@@ -1316,9 +1327,26 @@ sealed partial class Warfare
 
     /// <summary>(KUO Standalone, Task 5.1) Whether a won siege can give a town back to its own nation: through a row of its own ("held again"), or by
     /// ending a conquest (one of the town's markers is dead). A town its table gave away when a leader fell, with no such row, cannot be won back, so
-    /// the nation does not march on it (the false "won back" news, then a town that never changed hands).</summary>
-    bool CanRetake(IWar g, string town, string nation) =>
-        ConquestsOf(town).Any(c => c.Nation == nation || g.Unique(c.Marker).State == 0);
+    /// the nation does not march on it (the false "won back" news, then a town that never changed hands). (3.22.0) Ending the conquest must really give
+    /// it to them: with their ruler of the town gone its table hands it to someone else (Stack to the Shek without Seta), so it was offered, then refused.</summary>
+    bool CanRetake(IWar g, string town, string nation)
+    {
+        var rows = ConquestsOf(town);
+        if (rows.Any(c => c.Nation == nation)) return true;
+        if (!rows.Any(c => g.Unique(c.Marker).State == 0) || chronicle.SiteOf(town) is not (>= 0 and var site)) return false;
+        return HolderNation(g, site, g.SiteFreed(site, rows.Select(c => c.Marker).ToHashSet(StringComparer.Ordinal))) == nation;
+    }
+
+    /// <summary>(3.22.0, "both stack and bad teeth have been retaken by HN") Once a day: a town its table gave to another nation because its leader fell is
+    /// held in strength for the days a stormed town is (<c>conquest_cooldown_days</c>). It had no such days, so its old nation, still strong, was often
+    /// before it the next morning. Not for a town taken by a conquest (those have them already) or by the player's power.</summary>
+    void FallenHeld(IWar g, int day, Options o)
+    {
+        if (!ByStrength(o)) return;
+        foreach (int s in chronicle.ChangedToday)
+            if (chronicle.Town(s) is { } t && HolderNation(g, s) is { } h && h != OwnNation(t.Town) && h != Career.PlayerPower
+                && !ConquestsOf(t.Town).Any(c => g.Unique(c.Marker).State == 0)) takenOn[t.Town] = day;
+    }
 
     /// <summary>(KUO Standalone, Task 5.1) Once a day: a nation's own "held again" row ends as soon as the table would give it the town anyway (its
     /// leader is back), so the town is restored and a later fall counts again. (Step 4b) A claimant's row (<see cref="ConquestFact.Again"/>) ends the

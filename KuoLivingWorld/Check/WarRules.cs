@@ -40,6 +40,14 @@ sealed class FakeWar : IWar
         return want == Current[site] ? null : want;
     }
 
+    public string? SiteFreed(int site, IReadOnlySet<string> alive)
+    {
+        var kept = new Dictionary<string, (byte, bool)>(Uniques);
+        foreach (var id in alive) Uniques.Remove(id);
+        try { return SiteNext(site); }
+        finally { Uniques.Clear(); foreach (var (k, v) in kept) Uniques[k] = v; }
+    }
+
     public void SetMarker(string id, bool dead) => Set(id, dead ? (byte)0 : (byte)1);
 
     // ---- the engine's campaigns, by hand
@@ -130,6 +138,7 @@ sealed class FakeFront : IWar
     public string SiteRecord(int site) => Records[site];
     public string SiteCurrent(int site) => Records[site];
     public string? SiteNext(int site) => null;
+    public string? SiteFreed(int site, IReadOnlySet<string> alive) => null;
     public Vector3 SitePosition(int site) => new(X[site], 0, 0);
     public void SetMarker(string id, bool dead) { }
     public readonly List<FakeWar.Camp> Camps = [];
@@ -191,6 +200,7 @@ sealed class FakeMap(string[] records, float[] xs, Dictionary<string, string> ma
     public string SiteCurrent(int site) => records[site];
     public string? SiteNext(int site) => markerOf.TryGetValue(records[site], out var m) && Unique(m).State == 0 ? records[site] + ".held"
         : reinforceOf is not null && reinforceOf.TryGetValue(records[site], out var rm) && Unique(rm).State == 0 ? records[site] + ".reinforced" : null;
+    public string? SiteFreed(int site, IReadOnlySet<string> alive) => markerOf.TryGetValue(records[site], out var m) && alive.Contains(m) ? null : SiteNext(site);
     public Vector3 SitePosition(int site) => new(xs[site], 0, 0);
     public void SetMarker(string id, bool dead) => Set(id, dead ? (byte)0 : (byte)1);
     /// <summary>(KUO Standalone; KUO 3.9.1, master 01a4911, the same) False while the engine has not made its war managers yet (the first tick after a load).</summary>

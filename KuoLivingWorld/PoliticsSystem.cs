@@ -58,14 +58,32 @@ sealed class WorldGame(PopulationData data) : IWar
 
     internal int PlayerFaction => W.Player.Faction >= 0 ? W.Player.Faction : data.PlayerFaction;
 
-    public string? SiteNext(int site)
+    public string? SiteNext(int site) => Next(site, states);
+
+    public string? SiteFreed(int site, IReadOnlySet<string> alive) => Next(site, new Freed(states, alive));
+
+    /// <summary>(3.22.0) The world's states as they would be with these uniques (conquest markers) alive: a state that asks for one of them dead or
+    /// imprisoned does not hold, one that only asks that it is not dead does; every other is the game's own answer.</summary>
+    sealed class Freed(WorldStates now, IReadOnlySet<string> alive) : IWorldStates
+    {
+        public bool IsTrue(string id)
+        {
+            if (now.Find(id) is not { } s) return false;
+            if (s.NpcIs.Any(n => alive.Contains(n.Character))) return s.NpcIs.All(n => n.State == 1 && alive.Contains(n.Character)) && s.NpcIsNot.Count == 0;
+            if (s.NpcIsNot.Any(n => alive.Contains(n.Character))) return s.NpcIsNot.All(n => n.State != 1 && alive.Contains(n.Character));
+            return now.IsTrue(id);
+        }
+        public bool IsTrue(string id, int player) => IsTrue(id);
+    }
+
+    string? Next(int site, IWorldStates states)
     {
         var s = data.Sites[site];
         if (site < data.SiteFactions.Count && data.SiteFactions[site] is >= 0 and var f && f == PlayerFaction) return null;
         if (W.Uniques.Version != refreshed)
         {
             World w = W;
-            RefreshStates.Invoke(states, RefreshWithMods is null
+            RefreshStates.Invoke(this.states, RefreshWithMods is null
                 ? [w.Uniques, PlayerFaction]
                 : [w.Uniques, PlayerFaction, ModStates!.GetValue(w)]);
             refreshed = W.Uniques.Version;
@@ -634,6 +652,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
                 acted++;
             }
             ServiceStates.Step(world, Career.Served);
+            Custody.Step(world, facts);         // (3.22.0) a captured leader reaches his cell though the player leaves
             Chronicle.Step(game);
             if (importNews is { } told && Chronicle.Started)
             {

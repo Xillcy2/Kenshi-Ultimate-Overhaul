@@ -43,6 +43,7 @@ static class Program
             "longrun" => LongRun.Run(args.Skip(1).ToArray()),
             "recruiters" => RecruiterRun.Run(args.Skip(1).ToArray()),
             "jail" => JailRun.Run(args.Skip(1).ToArray()),
+            "fray" => JailRun.Fray(args.Skip(1).ToArray()),
             "homes" => Homes.Run(args.Skip(1).ToArray()),
             "claims" => ClaimHomes.Run(args.Skip(1).ToArray()),
             "targets" => TargetsRun.Run(args.Skip(1).ToArray()),

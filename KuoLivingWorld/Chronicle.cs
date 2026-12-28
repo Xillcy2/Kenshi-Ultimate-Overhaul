@@ -71,6 +71,9 @@ sealed class Chronicle
     long baselineHour = long.MinValue;
     readonly Dictionary<int, string> now = [];
     readonly Dictionary<int, int> since = [];
+    readonly List<int> changedToday = [];
+    /// <summary>(3.22.0) The sites whose version changed with this political day (read by the war layer in the same step; not saved).</summary>
+    internal IReadOnlyList<int> ChangedToday => changedToday;
     readonly SortedDictionary<string, int> clocks = new(StringComparer.Ordinal);       // town record -> the day its ruin was first found
     readonly List<NewsItem> news = [];
 
@@ -242,10 +245,12 @@ sealed class Chronicle
                 if (dead) g.SetMarker(clock.Marker, dead: false);
             }
         }
+        changedToday.Clear();
         foreach (int s in tracked)
         {
             string next = Next(g, s);
             if (now.GetValueOrDefault(s) == next) continue;
+            changedToday.Add(s);
             string before = now.GetValueOrDefault(s, "");
             now[s] = next;
             if (TownOf(s) is not { } town) continue;
@@ -279,6 +284,9 @@ sealed class Chronicle
 
     /// <summary>Who holds a site in the world's politics now (what its next zone load gives): computed now, not the day's cached answer.</summary>
     internal Holding HoldingNow(IPolitics g, int site) => TownOf(site) is { } t ? HoldingOf(t, Next(g, site)) : new(null, "normal");
+
+    /// <summary>(3.22.0) Who would hold the site as the given record (null: as the one in place).</summary>
+    internal Holding HoldingAs(IPolitics g, int site, string? record) => TownOf(site) is { } t ? HoldingOf(t, record ?? g.SiteCurrent(site)) : new(null, "normal");
 
     /// <summary>The holding the political day last recorded for a site.</summary>
     internal Holding HoldingToday(int site) => TownOf(site) is { } t ? HoldingOf(t, now.GetValueOrDefault(site, t.Town)) : new(null, "normal");

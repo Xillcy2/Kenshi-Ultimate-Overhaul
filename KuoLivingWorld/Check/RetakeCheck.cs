@@ -117,6 +117,13 @@ static class RetakeCheck
         // (KUO Standalone) the Career page's called assault asks the same: a town that cannot be won back is not offered
         Check(!a.W.CallTargets(a.G, "N1").Any(t => t.Town == "T"), "without a row to record it, the Career page offers no call on it");
         Days(a, 40);
+        // (3.22.0) then conquered over it by a third people, still with no row of its own: ending that conquest gives it to the Raiders, not to its nation
+        var x = Make(ownRow: false);
+        x.G.Set("CT", 0);
+        Check(x.W.CallTargets(x.G, "N1").Any(t => t.Town == "T"), "taken with its ruler free: it can be won back");
+        x.G.Set("L1", 0);
+        Check(x.G.Unique("CT").State == 0 && !x.W.CallTargets(x.G, "N1").Any(t => t.Town == "T"), "taken, and its ruler gone: ending the conquest would not give it back, so it is not offered");
+        Check(x.G.Unique("CT").State == 0 && x.G.Unique("L1").State == 0, "and asking changed nothing");
         Check(Wins(a, "N1") == 0 && !a.C.News.Any(n => n.Text.Contains("win back Testville") || n.Text.Contains("won back Testville")),
             "without a row to record it, no march to win it back and no false news in 40 days");
 
