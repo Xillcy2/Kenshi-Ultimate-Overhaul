@@ -54,6 +54,7 @@ static class Program
             "townload" => TownLoadRun.Run(args.Skip(1).ToArray()),
             "gear" => GearRun.Run(args.Skip(1).ToArray()),
             "drift" => DriftRun.Run(args.Skip(1).ToArray()),
+            "places" => PlacesRun.Run(args.Skip(1).ToArray()),
             "settle" => SettleRun.Run(args.Skip(1).ToArray()),
             "comeback" => ComebackRun.Run(args.Skip(1).ToArray()),
             "comebackrules" => ComebackRules.Run(),

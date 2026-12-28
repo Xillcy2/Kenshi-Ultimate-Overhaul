@@ -109,8 +109,11 @@ internal static class Leaders {
     }
 
     static bool InTown(Vector3 p, string town) {
-        var pop = Injector.Ctx?.Population; int site = Conquest.SiteOf(pop, town); if (site < 0) return false;
-        var s = pop.Sites[site]; float r = s.Town.Radius;
-        return Vector2.DistanceSquared(new Vector2(p.X, p.Z), new Vector2(s.Position.X, s.Position.Z)) <= r * r;
+        var pop = Injector.Ctx?.Population;
+        foreach (int site in Conquest.SitesOf(pop, town)) {                // (1.6.0) any place of the town
+            var s = pop.Sites[site]; float r = s.Town.Radius;
+            if (Vector2.DistanceSquared(new Vector2(p.X, p.Z), new Vector2(s.Position.X, s.Position.Z)) <= r * r) return true;
+        }
+        return false;
     }
 }

@@ -80,8 +80,7 @@ static class ComebackRun
 
     // ---------------------------------------------------------------- the two powers of the report
 
-    const string Spring = "52160-Newwworld.mod", Suffix = "-Kenshi Ultimate Overhaul.mod", Tinfist = "59030-Dialogue.mod";
-    static readonly string[] Markers = ["619731523" + Suffix, "754462870" + Suffix, "628264888" + Suffix, "25265808" + Suffix, "680520513" + Suffix];
+    const string Spring = "52160-Newwworld.mod", Tinfist = "59030-Dialogue.mod";
 
     static void Returns(Rig r)
     {
@@ -92,6 +91,12 @@ static class ComebackRun
         void Set(string name, object v) { optionsT.GetProperty(name)!.SetValue(live, v); optionsT.GetMethod("Take", Any)!.Invoke(null, null); }
         double start = w.GameHours;
         var pop = w.Systems.OfType<PopulationSystem>().First();
+        // the United Cities' conquests of the two powers' towns, from this edition's own facts (Spring's last). In Standalone no nation can storm Spring.
+        var won = P<IEnumerable>(P<object>(facts, "File"), "Conquests").Cast<object>().Where(c => P<string>(c, "Nation") == "united-cities"
+            && (string?)Call(P<object>(r.Sys, "War"), "OwnNation", P<string>(c, "Town")) is "rebel-farmers" or "anti-slavers").OrderBy(c => P<string>(c, "Town") == Spring).ToList();
+        string[] Markers = [.. won.Select(c => P<string>(c, "Marker"))];
+        bool anti = won.Count > 0 && P<string>(won[^1], "Town") == Spring;
+        Console.WriteLine($"          {Markers.Length} conquests by the United Cities; Spring can be stormed: {anti}");
         var touched = new HashSet<string>(Markers) { Tinfist };
         var current = AccessTools.Field(r.Sys.GetType(), "Current");
 
@@ -135,28 +140,28 @@ static class ComebackRun
         }
         (int Rebel, int Anti, string RebelTown, string AntiTown) Play(object sys, int from, int days)
         {
-            int rebel = 0, anti = 0; string rt = "", at = "";
+            int rebel = 0, antiDay = 0; string rt = "", at = "";
             Pass(sys, days, () =>
             {
                 if (rebel == 0 && Towns(sys, "rebel-farmers") is [var t, ..]) (rebel, rt) = (Day() - from, setup.Db.Find(t)!.Name);
-                if (anti == 0 && Towns(sys, "anti-slavers") is [var u, ..]) (anti, at) = (Day() - from, setup.Db.Find(u)!.Name);
-                return rebel > 0 && anti > 0;
+                if (antiDay == 0 && Towns(sys, "anti-slavers") is [var u, ..]) (antiDay, at) = (Day() - from, setup.Db.Find(u)!.Name);
+                return rebel > 0 && antiDay > 0;
             });
-            return (rebel, anti, rt, at);
+            return (rebel, antiDay, rt, at);
         }
 
         int day0 = (int)(start / 24);
         var a = Fresh();
-        Line(Markers.Length == 5 && Towns(a, "rebel-farmers").Length == 0 && Towns(a, "anti-slavers").Length == 0 && Strength(a, "rebel-farmers") == 0 && Strength(a, "anti-slavers") == 0,
+        Line(Markers.Length > 0 && Towns(a, "rebel-farmers").Length == 0 && (!anti || Towns(a, "anti-slavers").Length == 0) && Strength(a, "rebel-farmers") == 0 && (!anti || Strength(a, "anti-slavers") == 0),
             "the Rebel Farmers and the Anti-Slavers hold no town: strength 0 and 0");
         var one = Play(a, day0, 90);
         Console.WriteLine($"          state after {News(a).Count} pieces of news: {Hash(a):x16}");      // the same in every process: compare two logs
         foreach (var n in News(a).Where(n => n.Contains("hold no town") || n.Contains("rise in"))) Console.WriteLine("          " + n);
         Line(one.Rebel >= 30 && one.Rebel < 60, $"the Rebel Farmers rise in {one.RebelTown} after {one.Rebel} days");
-        Line(one.Anti >= 30 && one.Anti < 60, $"the Anti-Slavers rise in {one.AntiTown} after {one.Anti} days");
+        if (anti) Line(one.Anti >= 30 && one.Anti < 60, $"the Anti-Slavers rise in {one.AntiTown} after {one.Anti} days");
         Line(Strength(a, "rebel-farmers") > 0 && Strength(a, "anti-slavers") > 0, $"  their strength now: {Strength(a, "rebel-farmers"):0} and {Strength(a, "anti-slavers"):0}");
-        Line(News(a).Any(n => n.Contains("The Rebel Farmers hold no town now. While ") || n.Contains("Rebel Farmers hold no town now. While ")) && News(a).Count(n => n.Contains(" rise in ")) == 2, "  told in the chronicle: who waits, and both risings");
-        Line((bool)Call(War(a), "Shielded", Spring)!, "  Spring is shielded");
+        Line(News(a).Any(n => n.Contains("The Rebel Farmers hold no town now. While ") || n.Contains("Rebel Farmers hold no town now. While ")) && News(a).Count(n => n.Contains(" rise in ")) == (anti ? 2 : 1), "  told in the chronicle: who waits, and both risings");
+        if (anti) Line((bool)Call(War(a), "Shielded", Spring)!, "  Spring is shielded");
         int spring = Site(Spring);
         var b = Fresh();
         var two = Play(b, day0, 90);
@@ -171,12 +176,12 @@ static class ComebackRun
         Call(c2, "Read", new MemoryStream(saved));
         Line(Hash(c2) == mid, "saved on day 15 and loaded: the same state");
         var three = Play(c2, day0, 90);
-        Line(three.Rebel == one.Rebel && three.Anti == one.Anti && three.RebelTown == one.RebelTown, $"  and they rise on the same days ({three.Rebel}, {three.Anti})");
+        Line(three.Rebel == one.Rebel && (!anti || three.Anti == one.Anti) && three.RebelTown == one.RebelTown, $"  and they rise on the same days ({three.Rebel}, {three.Anti})");
 
         Set("Comebacks", false);
         var d = Fresh();
         Pass(d, 60);
-        Line(Towns(d, "rebel-farmers").Length == 0 && Towns(d, "anti-slavers").Length == 0, "setting off: 60 days later neither has a town");
+        Line(Towns(d, "rebel-farmers").Length == 0 && (!anti || Towns(d, "anti-slavers").Length == 0), "setting off: 60 days later neither has a town");
         // a save of 3.17.0: with no clock the block is byte for byte the older version's
         byte[] older = Save(d);
         using (var block = new MemoryStream())
@@ -190,12 +195,12 @@ static class ComebackRun
         Call(d2, "Read", new MemoryStream(older));
         int loadDay = Day();
         var late = Play(d2, loadDay, 90);
-        Line(late.Rebel >= 30 && late.Anti >= 30, $"  loaded into 3.18.0 the clock starts then: they rise {late.Rebel} and {late.Anti} days after the load");
+        Line(late.Rebel >= 30 && (!anti || late.Anti >= 30), $"  loaded into 3.18.0 the clock starts then: they rise {late.Rebel} and {late.Anti} days after the load");
 
         var e = Fresh();
         w.Uniques.Died(Tinfist, byPlayer: false);
         var dead = Play(e, day0, 70);
-        Line(dead.Anti == 0 && dead.Rebel >= 30, $"Tinfist dead: the Anti-Slavers do not return in 70 days (the Rebel Farmers do, after {dead.Rebel})");
+        if (anti) Line(dead.Anti == 0 && dead.Rebel >= 30, $"Tinfist dead: the Anti-Slavers do not return in 70 days (the Rebel Farmers do, after {dead.Rebel})");
 
         // a town the player's faction holds is never taken; it can be given
         var f = Fresh();
@@ -239,10 +244,13 @@ static class ComebackRun
         Line(!(bool)Call(War(f), "Shielded", Spring)!, "  the shield ends after 20 days");
 
         // the engine itself gives the town back when its area next loads
-        w.Uniques.Died(Markers[4], byPlayer: false); w.RunTick(); for (int n = 0; n < 4 && pop.CheckOverrides(w, spring); n++) { }
+        if (anti)
+        {
+        w.Uniques.Died(Markers[^1], byPlayer: false); w.RunTick(); for (int n = 0; n < 4 && pop.CheckOverrides(w, spring); n++) { }
         string held = setup.Data.Sites[spring].Replacement?.Id ?? "";
-        w.Uniques.Freed(Markers[4]); w.RunTick(); for (int n = 0; n < 4 && pop.CheckOverrides(w, spring); n++) { }
+        w.Uniques.Freed(Markers[^1]); w.RunTick(); for (int n = 0; n < 4 && pop.CheckOverrides(w, spring); n++) { }
         Line(held.Length > 0 && setup.Data.FactionOfSite(spring) == setup.Data.Relations.IndexOf("58229-Dialogue.mod"), $"  the engine's own choice: {setup.Db.Find(held)?.Name} -> {setup.Data.Sites[spring].Town.Name}, {setup.Data.FactionRecord(setup.Data.FactionOfSite(spring)).Name}");
+        }
 
         foreach (var id in touched) w.Uniques.Freed(id);
         w.GameHours = start;
@@ -256,7 +264,7 @@ static class ComebackRun
         var (setup, modAsm) = (r.Setup, r.Sys.GetType().Assembly);
         var (db, data) = (setup.Db, setup.Data);
         var facts = P<object>(r.Sys, "facts");
-        var fileFacts = Facts.From(FactsFile.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(r.Order.Entries.Last(e => e.Path.EndsWith("Kenshi Ultimate Overhaul.mod")).Path)!, "kuo-world.json"))), id => db.Find(id) is not null);
+        var fileFacts = Facts.From(FactsFile.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(r.Order.Entries.Last(e => File.Exists(Path.Combine(Path.GetDirectoryName(e.Path)!, "kuo-world.json"))).Path)!, "kuo-world.json"))), id => db.Find(id) is not null);
         var banners = modAsm.GetType("KuoLivingWorld.Banners")!;
         Line((bool)banners.GetField("s_on", Any)!.GetValue(null)!, "the hooks bind to this game's renderer");
         void Step(bool on = true) => banners.GetMethod("Step", Any)!.Invoke(null, [data, facts, on]);
@@ -359,16 +367,19 @@ static class ComebackRun
             named.Add(town.Name);
             Console.WriteLine($"          {town.Name}: {string.Join(" / ", line)}");
         }
-        Line(new[] { "Talus", "Cairn", "Pillarmont" }.All(named.Contains) && named.Count > 3, $"looked at {string.Join(", ", named)} one by one");
-        Line(states > 500 && wrong == 0, $"{states} drawn buildings over every holder of every such town: each shows its holder's own banner or none, and its first one again when the town goes back ({wrong} wrong; {kept} with an owner of their own kept theirs)");
+        bool main = db.Find("18948-Newwworld.mod") is not null && targets.ContainsKey("18948-Newwworld.mod") && withBanner.Keys.Any(i => data.Sites[i].Record.Id == "18948-Newwworld.mod");
+        Line((!main || new[] { "Talus", "Cairn", "Pillarmont" }.All(named.Contains)) && named.Count > 3, $"looked at {string.Join(", ", named)} one by one");
+        Line(states > (main ? 500 : 250) && wrong == 0, $"{states} drawn buildings over every holder of every such town: each shows its holder's own banner or none, and its first one again when the town goes back ({wrong} wrong; {kept} with an owner of their own kept theirs)");
         Line(moved == 0, $"  every other piece keeps its place and its name ({moved} moved)");
         Line(others == 0, $"  the navmesh's and the simulation's reading of the layouts never changes ({others} did)");
         Line(unqueued == 0, $"  every change asks for its zones to be drawn again ({unqueued} did not)");
         // the setting off
-        int talus = withBanner.Keys.First(i => data.Sites[i].Record.Id == "18948-Newwworld.mod");
-        data.SetReplacement(talus, TownData.From(db.Find(targets["18948-Newwworld.mod"])!));
+        // Talus in the normal edition; in Standalone the first town of the player's that shows a banner of its first owner
+        int talus = withBanner.Keys.First(i => main ? data.Sites[i].Record.Id == "18948-Newwworld.mod" : targets.ContainsKey(data.Sites[i].Record.Id) && withBanner[i].All(b => !levels.FurnitureSwaps!.Value.Owners.ContainsKey(b.Key) || levels.FurnitureSwaps!.Value.Owners[b.Key] == data.Sites[i].Record.Faction) && withBanner[i].SelectMany(b => Shown(Draw(b))).Any());
+        string old = main ? "43322-changes_otto.mod" : withBanner[talus].SelectMany(b => Shown(Draw(b))).First();
+        data.SetReplacement(talus, TownData.From(db.Find(targets[data.Sites[talus].Record.Id])!));
         Step(on: false);
-        Line(withBanner[talus].SelectMany(b => Shown(Draw(b))).Contains("43322-changes_otto.mod"), "setting off: Talus held by the player shows the Holy Nation's banner, as before");
+        Line(withBanner[talus].SelectMany(b => Shown(Draw(b))).Contains(old), $"setting off: {data.Sites[talus].Record.Name} held by the player shows its first owner's banner ({db.Find(old)!.Name}), as before");
         Step(on: true);
         Line(!withBanner[talus].SelectMany(b => Shown(Draw(b))).Any() && Queued() > 0, "  on again: none");
         // the redraw reaches the renderer's own call

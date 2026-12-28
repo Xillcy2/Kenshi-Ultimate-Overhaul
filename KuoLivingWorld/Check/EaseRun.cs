@@ -132,6 +132,6 @@ static class EaseRun
         string raid = RescueGate.Read(db).First(r => r.Value == leader).Key;
         var pop = w.Systems.OfType<PopulationSystem>().First();
         var campaign = typeof(PopulationSystem).GetMethod("CampaignOf", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)!.Invoke(pop, [raid]);
-        return (bool)AccessTools.Method(typeof(PopulationSystem), "WorldStatesPass", [typeof(Meitou.Simulation.World), typeof(CampaignData)])!.Invoke(pop, [w, campaign])!;
+        return (bool)AccessTools.Method(typeof(PopulationSystem), "WorldStatesPass", [typeof(Meitou.Simulation.World), typeof(CampaignData), typeof(CampaignTown)])!.Invoke(pop, [w, campaign, CampaignTown.None])!;
     }
 }

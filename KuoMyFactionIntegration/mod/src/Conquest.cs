@@ -101,9 +101,10 @@ internal static class Conquest {
     /// <summary>Takes a town out of the override checks (<paramref name="on"/>) or gives it back; nothing when it is already so.</summary>
     static void Hold(World world, string town, bool on) {
         if (held.Contains(town) == on) return;
-        int site = SiteIndex(Injector.Ctx?.Population, town); if (site < 0) return;
+        var sites = SitesOf(Injector.Ctx?.Population, town); if (sites.Length == 0) return;
         var system = world.SystemOf<Meitou.Simulation.Population.PopulationSystem>(); if (system == null) return;
-        if (!system.HoldTown(site, on)) return;
+        bool any = false; foreach (int site in sites) any |= system.HoldTown(site, on);
+        if (!any) return;
         if (on) held.Add(town); else held.Remove(town);
         Injector.Log($"KuoMyFaction: {Targets.Of(town)?.Name ?? town} {(on ? "held while besieged" : "released")}.");
     }
@@ -250,12 +251,12 @@ internal static class Conquest {
     /// <summary>Who holds the town, may it be besieged, and who stands in it. With every KUO town a target (0.5.0), a town that is not loaded and has
     /// no siege is answered after the two cheap reads (the marker, whether the area is loaded): no siege can start or run there.</summary>
     static Seen Look(World world, object ps, object game, TownTarget t, bool besieged = true) {
-        var pop = Injector.Ctx?.Population; int site = SiteIndex(pop, t.Town);
-        if (site < 0) return new Seen(false, "not on this map", false, 0, 0, "", "", false);
+        var pop = Injector.Ctx?.Population; var sites = SitesOf(pop, t.Town);
+        if (sites.Length == 0) return new Seen(false, "not on this map", false, 0, 0, "", "", false);
         var facts = Injector.LiveFacts;
         bool taken = Bridge.UniqueState(game, t.Marker) == 0;
         if (block != null && !taken) return new Seen(false, block, false, 0, 0, "", "", false);
-        bool loaded = (bool)Bridge.GameSiteLoaded.Invoke(game, new object[] { site });
+        int site = SiteHere(world, pop, game, sites, out bool loaded);
         if (!besieged && !loaded) return new Seen(false, "", false, 0, 0, "", "", taken);
         var chron = Bridge.Get(ps, "Chronicle");
         // who holds it NOW: KUO's HoldingNow answers with the version the town will become (Chronicle.Next), e.g. the Holy Nation once Marissa is dead
@@ -271,6 +272,10 @@ internal static class Conquest {
         string holderName = FactionName(holder);
         if (holder == Ids.Faction) return new Seen(false, "yours", false, 0, 0, holder, holderName, true);
         if (holder.Length == 0 && taken) return new Seen(false, "taken: it changes hands when its area next loads", false, 0, 0, "", "", true);
+        // (Standalone 1.6.0, Alcomancer: "wasn't able to take over any of the ruined holy nation towns/outposts") the base game's ruined towns still name
+        // the people who lost them, so they read as the Holy Nation's (at peace, or a siege of nobody). Ruins no garrison of theirs lives in are nobody's.
+        if (!taken && holder.Length > 0 && holding != null && (string)Bridge.Get(holding, "Condition") == "ruined"
+            && NobodysRuin(pop.Db, (string)siteCurrent?.Invoke(game, new object[] { site }) ?? t.Town, holder)) holder = "";
         // (3.16.0) in ruins, nobody's: no war is needed, but people hostile to you who have made it their den stand in the way
         if (holder.Length == 0 && holding != null && (string)Bridge.Get(holding, "Condition") == "ruined") {
             if (!loaded) return new Seen(true, "", false, 0, 0, "", "nobody", false, Ruin: true);
@@ -328,14 +333,54 @@ internal static class Conquest {
         (Meitou.Data.Gameplay.FundamentalType.Trader or Meitou.Data.Gameplay.FundamentalType.Civilian or Meitou.Data.Gameplay.FundamentalType.Diplomat
          or Meitou.Data.Gameplay.FundamentalType.Slave);
 
-    static readonly Dictionary<string, int> siteIndex = new();
+    static readonly Dictionary<string, bool> nobodys = new();
+    static object nobodysFor;
+    /// <summary>(Standalone 1.6.0) Whether a ruined version of a town has no garrison of its holder's: none of the squads the game puts there that are the
+    /// holder's (its own faction, or none named) is led or manned by fighters. The squads are the game's own lists: the town's residents, bar squads and
+    /// default resident with, unless the town overrides them, those every town of the faction gets. People drawn from a list of squatters are no
+    /// garrison. Read from the data, so it never changes while the fighting goes on.</summary>
+    internal static bool NobodysRuin(Meitou.Data.GameDatabase db, string version, string holder) {
+        if (!ReferenceEquals(nobodysFor, db)) { nobodys.Clear(); nobodysFor = db; }
+        if (nobodys.TryGetValue(version, out var known)) return known;
+        bool garrison = false;
+        if (db.Find(version) is { } v && db.Find(holder) is { } who) {
+            var town = Meitou.Data.Gameplay.TownData.From(v); var faction = Meitou.Data.Gameplay.FactionData.From(who);
+            var squads = Meitou.Data.World.ResidentHomes.Entries(town, faction).Concat(Meitou.Simulation.Population.PopulationSystem.BarEntries(town, faction)).Select(x => x.Id).ToList();
+            if (Meitou.Data.World.ResidentHomes.DefaultResident(town, faction) is { } common) squads.Add(common.Id);
+            foreach (var id in squads) {
+                if (db.Find(id) is not { } squad) continue;
+                var own = squad.GetReferences("faction");
+                if (own.Count > 0 && own[0].TargetStringId != holder) continue;
+                foreach (var men in new[] { "leader", "squad", "squad2" })
+                foreach (var m in squad.GetReferences(men))
+                    garrison |= db.Find(m.TargetStringId) is { } c && Defends((Meitou.Data.Gameplay.FundamentalType)c.GetInt("NPC class", 0), false);
+            }
+        }
+        return nobodys[version] = !garrison;
+    }
+
+    static readonly Dictionary<string, int[]> siteIndex = new();
     static object siteIndexFor;
-    /// <summary><see cref="SiteOf"/>, remembered per population (the site list is fixed for a world).</summary>
-    static int SiteIndex(Meitou.Simulation.Population.PopulationData pop, string town) {
-        if (pop == null) return -1;
+    /// <summary>(Standalone 1.6.0) Every place of a town record, remembered per population (the site list is fixed for a world). One record can stand on
+    /// the map several times (five Holy Mines, six Holy Farms, two Holy Military Bases): only the first was ever looked at, so standing in another did
+    /// nothing. The record is one town to the game: all its places change hands together.</summary>
+    internal static int[] SitesOf(Meitou.Simulation.Population.PopulationData pop, string town) {
+        if (pop == null) return Array.Empty<int>();
         if (!ReferenceEquals(siteIndexFor, pop)) { siteIndex.Clear(); siteIndexFor = pop; }
-        if (!siteIndex.TryGetValue(town, out var i)) siteIndex[town] = i = SiteOf(pop, town);
+        if (!siteIndex.TryGetValue(town, out var i)) siteIndex[town] = i = Enumerable.Range(0, pop.Sites.Count).Where(k => pop.Sites[k].Record?.Id == town).ToArray();
         return i;
+    }
+
+    /// <summary>The place of a town that counts now: the loaded one with most of the player's people inside, else a loaded one, else the first.</summary>
+    static int SiteHere(World world, Meitou.Simulation.Population.PopulationData pop, object game, int[] sites, out bool loaded) {
+        int best = sites[0], most = -1;
+        foreach (int s in sites) {
+            if (!(bool)Bridge.GameSiteLoaded.Invoke(game, new object[] { s })) continue;
+            int n = sites.Length == 1 ? 0 : PlayersInside(world, pop, s);
+            if (n > most) { most = n; best = s; }
+        }
+        loaded = most >= 0;
+        return best;
     }
 
     internal static int SiteOf(Meitou.Simulation.Population.PopulationData pop, string town) {
@@ -379,10 +424,12 @@ internal static class Conquest {
         var chron = Bridge.Get(ps, "Chronicle"); int day = 0; try { day = (int)Bridge.Get(chron, "Day"); } catch { }
         Faction.Conquests.Taken.Add(new TakenTown { Town = t.Town, From = seen.Holder, Day = day, Hours = world.GameHours });
         var name = Faction.Committed.DisplayName;
+        int places = SitesOf(Injector.Ctx.Population, t.Town).Length;
+        string all = places > 1 ? $" All {places} places called {t.Name} change with it." : "";
         var text = settled >= 0 ? $"{name} settles the ruins of {t.Name}: {settled} cats go into its walls, and people come to live there again." : $"{name} takes {t.Name} from {seen.HolderName}: its defence broken, the town held for {SiegeRules.HoldHours:0} hours.";
         try { Bridge.ChronicleTell.Invoke(chron, new object[] { Enum.Parse(Bridge.NewsKind, settled >= 0 ? "Recovery" : "Capture"), text, SiteOf(Injector.Ctx.Population, t.Town) }); }
         catch (Exception e) { Injector.LogErr("KuoMyFaction: the Chronicle did not take the news: " + e.Message); }
-        world.Post($"{t.Name} is {(settled >= 0 ? $"settled, for {settled} cats" : "yours")}. It becomes {name}'s when you next leave its area and come back.");
+        world.Post($"{t.Name} is {(settled >= 0 ? $"settled, for {settled} cats" : "yours")}. It becomes {name}'s when you next leave its area and come back.{all}");
         Injector.Log($"KuoMyFaction: took {t.Name} from {(settled >= 0 ? "its ruins" : seen.Holder)} by {(settled >= 0 ? $"settling ({settled} cats)" : "siege")} (day {day}); marker {t.Marker} set, other conquest markers cleared.");
     }
 

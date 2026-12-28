@@ -26,7 +26,7 @@ static class RescueGate
     {
         Leaders = Read(db);
         if (Leaders.Count == 0) return "none in the data";
-        var gate = AccessTools.Method(typeof(PopulationSystem), "WorldStatesPass", [typeof(World), typeof(CampaignData)]);
+        var gate = AccessTools.Method(typeof(PopulationSystem), "WorldStatesPass", [typeof(World), typeof(CampaignData), typeof(CampaignTown)]);
         if (gate is null || gate.ReturnType != typeof(bool)) return "off (not in this Meitou: PopulationSystem.WorldStatesPass)";
         harmony.Patch(gate, postfix: new HarmonyMethod(typeof(RescueGate), nameof(Gate)));
         return "on";

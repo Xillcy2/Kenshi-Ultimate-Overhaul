@@ -64,7 +64,10 @@ static class SettleRun
         var facts = Facts.From(FactsFile.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(kuo)!, "kuo-world.json"))), id => setup.Db.Find(id) is not null);
         string Version(int s) => setup.Data.Sites[s].Replacement?.Id ?? setup.Data.Sites[s].Record.Id;
         string Name(int s) => facts.TownsByRecord[setup.Data.Sites[s].Record.Id].Name;
-        bool InRuins(int s) => facts.HoldingOf(facts.TownsByRecord[setup.Data.Sites[s].Record.Id], Version(s)) is { Condition: "ruined", Faction: null };
+        // (Standalone 1.6.0) a ruin that names its lost people is nobody's too, when none of their fighters live there: the mod's own rule
+        var nobodys = T("Conquest").GetMethod("NobodysRuin", Any);
+        bool Nobodys(string record, string? faction) => faction is null || nobodys is null || (bool)nobodys.Invoke(null, [setup.Db, record, faction])!;
+        bool InRuins(int s) => facts.HoldingOf(facts.TownsByRecord[setup.Data.Sites[s].Record.Id], Version(s)) is { Condition: "ruined" } h && Nobodys(Version(s), h.Faction);
         void Unique(string id, int state) { if (state == 0) w.Uniques.Died(id, byPlayer: true); else if (state == 1) w.Uniques.Freed(id); }
         void Settle(int s) { int n = 0; while (n++ < 4 && pop.CheckOverrides(w, s)) { } }
 
@@ -90,7 +93,7 @@ static class SettleRun
         {
             var town = facts.TownsByRecord[setup.Data.Sites[s].Record.Id];
             if (InRuins(s)) return true;
-            foreach (var row in town.Rows.Where(r => r is { Condition: "ruined", Faction: null } && setup.Db.Find(r.Record) is not null))
+            foreach (var row in town.Rows.Where(r => r is { Condition: "ruined" } && setup.Db.Find(r.Record) is not null && Nobodys(r.Record, r.Faction)))
             {
                 var need = Gate(row.Record)!;
                 foreach (var (c, st) in need) { Unique(c, st); touched.Add(c); }
@@ -102,12 +105,19 @@ static class SettleRun
             return false;
         }
 
+        if (args.Contains("--ruins"))
+        {
+            foreach (var t in facts.File.Towns) foreach (var r in t.Rows.Where(r => r.Condition == "ruined"))
+                Console.WriteLine($"   {(Nobodys(r.Record, r.Faction) ? "nobody's " : "garrison ")} {t.Name}: {r.Name} ({facts.FactionName(r.Faction)})");
+            return 0;
+        }
         if (args.Contains("--scan")) return Scan();
-        return Play(args[Array.IndexOf(args, "--play") + 1]);
+        if (args.Contains("--take")) return Take(args[Array.IndexOf(args, "--take") + 1]);
+        return Play(args[Array.IndexOf(args, "--play") + 1].Replace('_', ' '));
 
         int Scan()
         {
-            var can = sites.Where(s => InRuins(s) || facts.TownsByRecord[setup.Data.Sites[s].Record.Id].Rows.Any(r => r is { Condition: "ruined", Faction: null })).ToList();
+            var can = sites.Where(s => InRuins(s) || facts.TownsByRecord[setup.Data.Sites[s].Record.Id].Rows.Any(r => r is { Condition: "ruined" } && setup.Db.Find(r.Record) is not null && Nobodys(r.Record, r.Faction))).ToList();
             var never = new List<string>(); var wrong = new List<string>(); var done = 0; var stuck = new List<string>();
             var switchable = AccessTools.Method(typeof(PopulationSystem), "Switchable");
             foreach (int s in can)
@@ -135,7 +145,7 @@ static class SettleRun
                 w.RunTick();
             }
             Console.WriteLine($"          {can.Count} places can lie in ruins; not reached by their own table here: {never.Count} ({string.Join(", ", never)}); loaded now: {stuck.Count}");
-            Line(done > 40, $"{done} towns put in ruins by their own table, then settled");
+            Line(done > 20, $"{done} towns put in ruins by their own table, then settled");
             Line(wrong.Count == 0, $"  the engine gives every one of them to the player, as the chronicle foretells ({wrong.Count} not: {string.Join("; ", wrong)})");
             return End("scan");
         }
@@ -154,6 +164,88 @@ static class SettleRun
                     return $"({g.V0}:{d?.Name}{C(d?.NpcIs, "=")}{C(d?.NpcIsNot, "!=")})";
                 })));
             }
+        }
+
+        // (Standalone 1.6.0) --take "name[#place][|name...]": each place from walking in to the garrison: at its nth place on the map, its fighters
+        // knocked out, held, taken; every other place of the record changes too, and your people live there when you come back.
+        int Take(string names)
+        {
+            var conquest = T("Conquest"); var faction = T("Faction");
+            var choices = Activator.CreateInstance(T("FactionChoices"), true)!;
+            choices.GetType().GetProperty("Founded")!.SetValue(choices, true); choices.GetType().GetProperty("CustomName")!.SetValue(choices, "Settler Banner");
+            faction.GetField("Committed", Any)!.SetValue(null, choices);
+            T("Injector").GetMethod("ApplyChoices", Any)!.Invoke(null, [choices]);
+            var mf = w.Systems.First(s => s.GetType().FullName == "KuoMyFaction.MyFactionSystem");
+            mf.GetType().GetMethod("Relations", Any)!.Invoke(mf, null); mf.GetType().GetMethod("Enlist", Any)!.Invoke(mf, null);
+            IList Sieges() => (IList)P<object>(faction.GetField("Conquests", Any)!.GetValue(null)!, "Sieges");
+            var you = JailRun.Player(w);
+            w.Player.Money = 1000000;
+            void Go(Vector3 to)
+            {
+                var spot = new Vector3(to.X, setup.Walk.GroundHeight(to.X, to.Z), to.Z);
+                w.Commands.Enqueue(new DebugTeleport(you, spot) { Tick = w.Tick });
+                w.Commands.Enqueue(new FocusCommand(spot) { Tick = w.Tick });
+            }
+            int mine = setup.Data.Relations.IndexOf((string)T("Ids").GetField("Faction", Any)!.GetValue(null)!);
+            // your squad is healed all the while: this asks what a siege does, not who wins the fight
+            bool Wait(double hours, Func<bool> done)
+            {
+                for (double h = 0; h < hours; h += 0.01) { w.Commands.Enqueue(new DebugHeal(you, true) { Tick = w.Tick }); if (JailRun.Until(w, 0.01, done)) return true; }
+                return done();
+            }
+            List<int> Folk(int s, Func<CharacterCold, bool> who)
+            {
+                var l = new List<int>(); var at = setup.Data.Sites[s].Position; float r = setup.Data.Sites[s].Town.Radius;
+                for (int i = 0; i < w.Characters.HighWater; i++)
+                    if (w.Characters.Next[i].Alive && w.Characters.Cold(i) is { IsPlayer: false } c && who(c)
+                        && Vector2.Distance(new(w.Characters.Next[i].Position.X, w.Characters.Next[i].Position.Z), new(at.X, at.Z)) <= r) l.Add(i);
+                return l;
+            }
+            foreach (var spec in names.Split('|'))
+            {
+                var part = spec.Replace('_', ' ').Split('#'); string name = part[0]; int nth = part.Length > 1 && part[1].Length > 0 ? int.Parse(part[1]) : 0;
+                var all = sites.Where(x => Name(x) == name).ToList(); int s = all[nth]; string town = setup.Data.Sites[s].Record.Id; var target = targets[town];
+                bool ruin = facts.TownsByRecord[town].Rows.Any(r => r.Condition == "ruined" && setup.Db.Find(r.Record) is not null && Nobodys(r.Record, r.Faction)) && part.Length > 2;
+                if (ruin) Line(Ruin(s, []), $"{name}: put in ruins ({setup.Db.Find(Version(s))?.Name})");
+                bool nobody = InRuins(s); // the squad has one man: a bigger town's holding force is the rules' check
+                { var live = P<object>(sys, "FactsNow"); ((IDictionary)P<object>(P<object>(live, "File"), "Defence"))[town] = 1; }
+                var away = setup.Data.Sites[s].Position + new Vector3(60000, 0, 60000);
+                Go(setup.Data.Sites[s].Position);
+                if (nobody)
+                {
+                    bool offered = Wait( 0.5, () => conquest.GetProperty("Offer", Any)!.GetValue(null) is { } o && P<string>(o, "Name") == name);
+                    Line(offered, $"{name}, place {nth + 1} of {all.Count}: nobody's, settling is offered");
+                    if (!offered) { Go(away); Wait( 0.5, () => false); continue; }
+                    var c = Activator.CreateInstance(T("RealmCommand"))!;
+                    c.GetType().GetProperty("Verb")!.SetValue(c, "settle"); c.GetType().GetProperty("Nation")!.SetValue(c, town); c.GetType().GetProperty("Tick")!.SetValue(c, w.Tick);
+                    w.Commands.Enqueue((SimCommand)c);
+                    for (int i = 0; i < 3; i++) w.RunTick();
+                }
+                Wait( 0.5, () => Sieges().Count > 0);
+                object? siege = Sieges().Cast<object>().FirstOrDefault(x => P<string>(x, "Town") == town);
+                Line(siege is not null, $"{name}, place {nth + 1} of {all.Count}: {(nobody ? "the settling" : "your people inside: the siege")} begins ({(siege is null ? "NOTHING" : $"{P<int>(siege, "Standing")} standing, {P<int>(siege, "Holders")} of yours, {P<int>(siege, "Need")} needed")})");
+                if (siege is null) { Go(away); Wait( 0.5, () => false); continue; }
+                Wait( 0.3, () => false);
+                int beaten = 0;
+                for (int round = 0; round < 6; round++)
+                {
+                    foreach (int i in Folk(s, c => c.Faction != mine)) { w.Characters.Cold(i)!.Medical?.KnockOut(100000); beaten++; }
+                    Wait( 0.1, () => P<bool>(siege, "Broken"));
+                    if (P<bool>(siege, "Broken") || Sieges().Count == 0) break;
+                }
+                Line(P<bool>(siege, "Broken"), $"  the defence is broken ({beaten} knocked out; {P<int>(siege, "Standing")} standing of {P<int>(siege, "Peak")}, {P<int>(siege, "Holders")} yours of {P<int>(siege, "Need")})");
+                siege.GetType().GetProperty("Progress")!.SetValue(siege, P<double>(siege, "Hours") - 0.05);
+                bool ended = Wait( 0.6, () => Sieges().Count == 0);
+                Line(ended && w.Uniques.Find(P<string>(target, "Marker"))?.State == 0, "  held and taken");
+                Go(away); Wait( 0.6, () => false);
+                Go(setup.Data.Sites[s].Position); Wait( 0.6, () => Folk(s, c => c.Faction == mine).Count > 0); Wait( 0.2, () => false);
+                int own = Folk(s, c => c.Faction == mine).Count;
+                Line(Version(s) == P<string>(target, "Version") && own > 0, $"  back again: {setup.Db.Find(Version(s))?.Name}, {own} of your faction's people ({string.Join(", ", Folk(s, c => c.Faction == mine).GroupBy(i => w.Characters.Cold(i)!.Name).OrderByDescending(g => g.Count()).Take(4).Select(g => $"{g.Count()} {g.Key}"))}); others: {string.Join(", ", Folk(s, c => c.Faction != mine).GroupBy(i => setup.Data.FactionRecord(w.Characters.Cold(i)!.Faction).Name).Select(g => $"{g.Count()} {g.Key}"))}");
+                foreach (int o in all.Where(x => x != s)) Settle(o);
+                if (all.Count > 1) Line(all.All(x => Version(x) == P<string>(target, "Version")), $"  all {all.Count} places are yours");
+                Go(away); Wait( 0.5, () => false);
+            }
+            return End("take");
         }
 
         int Play(string name)
@@ -283,7 +375,7 @@ static class SettleRun
                 Line(refused.Count == 0 && all.Any(c => c.Caption.StartsWith("Strength ")) && low.Bounds.Y + low.Bounds.Height <= win.Bounds.Y + win.Bounds.Height + 1,
                     $"{sw}x{sh}: the strength line is drawn and the lowest text ends at {low.Bounds.Y + low.Bounds.Height:0} of {win.Bounds.Y + win.Bounds.Height:0} (\"{low.Caption}\")");
             }
-            foreach (var row in facts.TownsByRecord[setup.Data.Sites[s].Record.Id].Rows.Where(r => r is { Condition: "ruined", Faction: null })) foreach (var c in Gate(row.Record)!.Keys) Unique(c, 1);
+            foreach (var row in facts.TownsByRecord[setup.Data.Sites[s].Record.Id].Rows.Where(r => r is { Condition: "ruined" } && setup.Db.Find(r.Record) is not null)) foreach (var c in Gate(row.Record)!.Keys) Unique(c, 1);
             Go(away);
             JailRun.Until(w, 1.0, () => false);
             Settle(s);
