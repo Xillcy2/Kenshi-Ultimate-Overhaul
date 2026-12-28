@@ -47,6 +47,12 @@ sealed record FactsFile
     // still format 5: optional) nations of a common cause that call on each other when a shared enemy presses them, and the numbers of their pacts
     public AidRules Aid { get; init; } = new();
     public List<CauseFact> CommonCauses { get; init; } = [];
+    // (3.20.0, optional) the long game (Balance.cs) and the weapon makers made one (Household.cs OldMakers)
+    public LongGameFacts? Balance { get; init; }
+    public List<FrontFact> Fronts { get; init; } = [];
+    public List<SurgeFact> Surges { get; init; } = [];
+    public BackerFact? Backer { get; init; }
+    public Dictionary<string, string> MergedMakers { get; init; } = [];
     // (3.10.0, a Discord request: musters before an assault and ambushes the player lays; still format 5: optional, absent = off) the normal KUO's
     // war.toml has them, KUO Standalone's does not
     public MusterRules? Muster { get; init; }
@@ -254,6 +260,14 @@ sealed record NationFact
     /// <summary>(KUO Standalone, Task 5.5, optional) Its last town is never stormed: Meitou raises an army only from a nation's own towns, so a nation
     /// that lost its last one could never march again. Raids and ambushes still strike it.</summary>
     public bool KeepLastTown { get; init; }
+    /// <summary>(3.20.0) A small power: no nation storms its own towns in the first days of a game (Balance.cs).</summary>
+    public bool Sheltered { get; init; }
+    /// <summary>(3.20.0) It only raids (the Reavers, the Hook Raiders): no one can enter its service.</summary>
+    public bool RaidsOnly { get; init; }
+    /// <summary>(3.20.0) A town of its own counts at least this many squads in the war.</summary>
+    public int GarrisonFloor { get; init; }
+    /// <summary>(3.20.0) Its partner factions and the share of their towns' men it can send to war.</summary>
+    public Dictionary<string, double> Partners { get; init; } = [];
     /// <summary>(format 4) The chronicle's words for its road traffic when it is ambushed.</summary>
     public string Patrol { get; init; } = "patrol";
     public string Caravan { get; init; } = "caravan";
@@ -289,6 +303,8 @@ sealed record WarFact
     /// <summary>(KUO Standalone, Task 5.3) <c>when_held</c>: the war waits until both nations hold a town, then breaks out once (a nation that rises
     /// with a claim). False when the facts leave it out.</summary>
     public bool WhenHeld { get; init; }
+    /// <summary>(3.20.0) A war this version added: saves made before it number the later wars without it.</summary>
+    public bool Added { get; init; }
 }
 
 /// <summary>A conquest row of a town table: <see cref="Record"/> holds while <see cref="Marker"/> is dead (and no earlier marker of the town is).</summary>
@@ -307,6 +323,8 @@ sealed record ConquestFact
     /// marker lives again as soon as the claim gives the claimant the town anyway (<see cref="Warfare"/>'s EndHeldAgain); false when the facts leave
     /// it out.</summary>
     public bool Again { get; init; }
+    /// <summary>(3.20.0) The row of a ruin the nation settles by itself (Balance.cs LongGame), not one it storms.</summary>
+    public bool Settles { get; init; }
 }
 
 sealed record WarRules

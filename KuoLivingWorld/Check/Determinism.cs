@@ -79,6 +79,7 @@ static class Determinism
         return 1;
     }
 
+    internal static bool WithSight;
     internal static Setup LoadSetup(GameInstall install, LoadOrder lo) => SetupFrom(install, lo, GameDatabase.Load(lo));
 
     /// <summary>(KUO 3.13.5) As <see cref="LoadSetup"/> on data already read (a check that runs a mod's data phase reads it itself).</summary>
@@ -95,6 +96,12 @@ static class Determinism
         var appearances = new GeneratedAppearances(db, install.Root);
         var data = PopulationData.Create(db, levels.Towns().ToList(), appearances, biomes: biomes, buildings: buildings,
             roads: levels.Roads(), townZones: levels.TownZones(), level: levels.Level);
+        if (WithSight)      // the buildings' insides, as the game's host gives them (its class is internal)
+        {
+            var t = typeof(PopulationData).Assembly.GetType("Meitou.Simulation.Perception.BuildingSight")!;
+            typeof(PopulationData).GetProperty("Sight", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .SetValue(data, Activator.CreateInstance(t, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, null, [install, db, levels, layouts], null));
+        }
         Console.WriteLine($"data      {db.Records.Count:N0} records, {data.Sites.Count} towns, loaded in {watch.ElapsedMilliseconds} ms");
         return new Setup(db, data, new OpenGroundWalkability(height));
     }

@@ -46,6 +46,7 @@ public sealed class KuoLivingWorldMod : IMod
         TownRepair.Use(f.Edition);          // (KUO Standalone) one rule for both old-save repairs, before any save is read
         Options.Use(f.Edition);             // (KUO Standalone, Task 2.6a) which edition's settings rows show, before the page is made
         f = f.WithRaceLayer(KenshiRacesOn, out int peoplesLeftOut);
+        Options.SettlersInFacts = f.Conquests.Any(x => x.Settles);     // (3.20.0)
         Options.UseCauses(f.CommonCauses.Count);     // (KUO Standalone, Task 7.0) the common causes' row shows only with a cause in the facts in use
         Options.UseFieldOrders(f.Muster is not null, f.Sortie is not null);     // (3.10.0) musters and ambushes: their rows only with their blocks
         // (3.7.0) who wants each leader, from the game's own records (an outlaw of her own nation is not one of its leaders to betray)
@@ -128,6 +129,15 @@ public sealed class KuoLivingWorldMod : IMod
             catch (Exception e) { bounties = $"off ({e.GetType().Name}: {e.Message})"; }
             if (bounties != "on") c.LogError($"armies at war {bounties}: a soldier who fights a town's guards is wanted there, the game's own rule");
         }
+        // (3.20.0) the player's own goods, visitors locked in, guards with no gear, the makers made one
+        string house, guards, makers;
+        try { house = Household.Install(c.Harmony); } catch (Exception e) { house = $"off ({e.GetType().Name}: {e.Message})"; }
+        try { guards = GuardRepair.Install(c.Harmony); } catch (Exception e) { guards = $"off ({e.GetType().Name}: {e.Message})"; }
+        try { makers = OldMakers.Install(c.Harmony, facts.File.MergedMakers); } catch (Exception e) { makers = $"off ({e.GetType().Name}: {e.Message})"; }
+        if (house != "on") c.LogError($"your own faction's goods {house}: its people may take you for a thief, and locked-in visitors for burglars");
+        if (guards != "on") c.LogError($"guards with no gear {guards}: they stay so");
+        if (makers != "on") c.LogError($"old weapon makers {makers}: some weapons of an older save lose their maker's name");
+        c.Log($"your own faction's goods and locked-in visitors {house}; guards with no gear {guards}; old weapon makers {makers} ({facts.File.MergedMakers.Count})");
         // (1.4.0) prisoners held away from home stay held after a load; a town that changes holder loses its earlier holder's people
         string captives, fresh;
         try { (captives, fresh) = TownHands.Install(c.Harmony); }
@@ -154,6 +164,11 @@ public sealed class KuoLivingWorldMod : IMod
         try { rescues = RescueGate.Install(c.Harmony, c.Data); }
         catch (Exception e) { rescues = $"off ({e.GetType().Name}: {e.Message})"; }
         if (rescues.StartsWith("off", StringComparison.Ordinal)) c.LogError($"rescue raids {rescues}: a leader you handed over still brings rescues on your base");
+        // (Standalone 1.6.2) a nation that holds no town sends no raids on the player (HomelessRaids.cs)
+        string beaten;
+        try { beaten = HomelessRaids.Install(c.Harmony); }
+        catch (Exception e) { beaten = $"off ({e.GetType().Name}: {e.Message})"; }
+        if (beaten != "on") c.LogError($"raids of beaten nations {beaten}: a nation without a town may still raid you");
         // (3.14.0) UWE's grind, by the player's choice (UweEase.cs)
         string grind;
         try { grind = UweEase.Install(c.Harmony, c.Data, Options.Live); }
@@ -180,7 +195,7 @@ public sealed class KuoLivingWorldMod : IMod
         string diplomats = ServiceStates.Register(c, facts);
 
         var roster = Recruiters.Register(c, facts);
-        c.AddSystem(PoliticsSystem.SystemName, build => { TownHands.Data = build.Data; return PoliticsSystem.Current = new PoliticsSystem(facts, build.Data, roster); },
+        c.AddSystem(PoliticsSystem.SystemName, build => { TownHands.Data = build.Data; Household.Reset(); return PoliticsSystem.Current = new PoliticsSystem(facts, build.Data, roster); },
             SystemAnchor.Before(StandardParts.Population));
         c.AddUi(new ChronicleWindow());
         string map = MapLayer.Install(c);

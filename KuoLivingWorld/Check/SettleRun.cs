@@ -111,9 +111,96 @@ static class SettleRun
                 Console.WriteLine($"   {(Nobodys(r.Record, r.Faction) ? "nobody's " : "garrison ")} {t.Name}: {r.Name} ({facts.FactionName(r.Faction)})");
             return 0;
         }
+        if (args.Contains("--beaten")) return Beaten();
+        if (args.Contains("--visit")) return Visit(args[Array.IndexOf(args, "--visit") + 1]);
         if (args.Contains("--scan")) return Scan();
         if (args.Contains("--take")) return Take(args[Array.IndexOf(args, "--take") + 1]);
         return Play(args[Array.IndexOf(args, "--play") + 1].Replace('_', ' '));
+
+        // (Standalone 1.6.2, "taken every holy nation outpost and they are still sending massive raids to my base") --beaten: the engine's own search for
+        // a raid's target and home, for the Holy Nation's rescue of Phoenix on a town of the player's: while they hold towns, once every one is taken
+        // (the setting off = the report), and after one is given back.
+        int Beaten()
+        {
+            const string HN = "1083-gamedata.base", Phoenix = "17225-Dialogue.mod", Hub = "18919-Newwworld.mod";
+            var asmW = sys.GetType().Assembly; var optT = asmW.GetType("KuoLivingWorld.Options")!; var liveO = optT.GetField("Live", Any)!.GetValue(null)!;
+            void Set(bool v) { optT.GetProperty("BeatenNationsStop")?.SetValue(liveO, v); optT.GetMethod("Take", Any)!.Invoke(null, null); }
+            var war = P<object>(sys, "War"); int hn = setup.Data.FactionIndex(HN), me = P<int>(game, "PlayerFaction");
+            int hub = Enumerable.Range(0, setup.Data.Sites.Count).First(s => setup.Data.Sites[s].Record.Id == Hub);
+            var owners = (IList<int>)P<object>(setup.Data, "SiteFactions"); owners[hub] = me;        // the player's town
+            string raid = RescueGate.Read(setup.Db).First(r => r.Value == Phoenix).Key;
+            var find = AccessTools.Method(typeof(PopulationSystem), "FindTarget");
+            var known = AccessTools.Method(typeof(PopulationSystem), "CampaignOf");
+            string? Home(int faction, string campaign)
+            {
+                object?[] a = [w, faction, known.Invoke(pop, [campaign]), me, null, null];
+                if (!(bool)find.Invoke(pop, a)!) return null;
+                int site = P<int>(a[5]!, "Site");
+                return $"{setup.Data.Sites[site].Record.Name} (now {setup.Db.Find(Version(site))?.Name})";
+            }
+            bool Holds() => (bool)war.GetType().GetMethod("HoldsTown", Any)!.Invoke(war, [game, "holy-nation"])!;
+            Set(true);
+            Line(Holds() && Home(hn, raid) is not null, $"the Holy Nation holds towns: its raid may come, from {Home(hn, raid)}");
+            // every town of theirs is taken by the player's power, by the call Conquest.Capture makes
+            var mine = T("Ids").GetField("NationKey", Any)!.GetValue(null); var taken = new List<int>();
+            for (int s = 0; s < setup.Data.Sites.Count; s++)
+            {
+                if (setup.Data.FactionOfSite(s) != hn || !targets.ContainsKey(setup.Data.Sites[s].Record.Id)) continue;
+                war.GetType().GetMethod("SetTownConqueror", Any)!.Invoke(war, [game, setup.Data.Sites[s].Record.Id, mine]);
+                w.RunTick(); Settle(s); taken.Add(s);
+            }
+            var left = Enumerable.Range(0, setup.Data.Sites.Count).Where(s => setup.Data.FactionOfSite(s) == hn).ToList();
+            Console.WriteLine($"          {taken.Count} places taken; the map still names the Holy Nation at {left.Count}: {string.Join(", ", left.Select(s => setup.Data.Sites[s].Record.Name).Distinct())}");
+            Line(!Holds(), "the chronicle: the Holy Nation holds no town");
+            Set(false); Line(Home(hn, raid) is not null || left.Count == 0, $"  setting off (the report; nothing to see when the map names them nowhere): its raid still comes, from {Home(hn, raid)}");
+            Set(true); Line(Home(hn, raid) is null, "  setting on: no raid");
+            var other = setup.Data.Relations.Factions.Select((f, i) => (f, i)).Where(x => facts.NationOf(x.f.Id) is null && x.i != me)
+                .Select(x => (x.f.Name, On: Home(x.i, raid))).Where(x => x.On is not null).ToList();
+            Set(false); var before = other.Count; var off = setup.Data.Relations.Factions.Select((f, i) => (f, i)).Count(x => facts.NationOf(x.f.Id) is null && x.i != me && Home(x.i, raid) is not null);
+            Set(true); Line(before > 10 && before == off, $"  the {before} other peoples with a place to march from keep the game's rule ({off} with the setting off)");
+            foreach (int t in taken.Take(4))
+            {
+                string rec = setup.Data.Sites[t].Record.Id; var next = game.GetType().GetMethod("SiteNext", Any)!;
+                war.GetType().GetMethod("SetTownConqueror", Any)!.Invoke(war, [game, rec, null]);
+                string? now = (string?)next.Invoke(game, [t]);
+                Console.WriteLine($"          {setup.Data.Sites[t].Record.Name}: no conqueror -> {(now is null ? "no change" : $"{setup.Db.Find(now)?.Name} [{now}]")}; site faction {setup.Data.SiteFactions[t]}, you {me}");
+                war.GetType().GetMethod("SetTownConqueror", Any)!.Invoke(war, [game, rec, mine]);
+            }
+            // the first town that can be theirs again (some have a table that keeps them from it)
+            int back = taken.FirstOrDefault(t => (bool)war.GetType().GetMethod("GiveBack", Any)!.Invoke(war, [game, "holy-nation", t, setup.Data.Sites[t].Record.Id])!, taken[0]);
+            w.RunTick(); Settle(back);
+            Set(false); string? game0 = Home(hn, raid); Set(true);
+            Console.WriteLine($"          given back: {Name(back)} is now {setup.Db.Find(Version(back))?.Name} [{Version(back)}], faction {setup.Data.FactionRecord(setup.Data.FactionOfSite(back)).Name}, holds {Holds()}; the game alone: from {game0 ?? "nowhere"}");
+            Line(Holds() && Home(hn, raid) is not null, $"  {Name(back)} is theirs again: raids may come again, from {Home(hn, raid)}");
+            return End("beaten");
+        }
+
+        // (Standalone 1.6.2, "this beast is slaughtering the band of bones in Tora's exile camp") --visit "town": the player's people watch the place from
+        // its edge for four hours; who of whom stands, lies unconscious or is dead, by faction and by the overhaul's own people there.
+        int Visit(string name)
+        {
+            name = name.Replace('_', ' ');
+            int s = Enumerable.Range(0, setup.Data.Sites.Count).First(x => setup.Data.Sites[x].Record.Name == name);
+            var you = JailRun.Player(w); var at = setup.Data.Sites[s].Position; float r = Math.Max(500, setup.Data.Sites[s].Town.Radius) * 1.3f;
+            var spot = at + new Vector3(r + 900, 0, 0); spot = new Vector3(spot.X, setup.Walk.GroundHeight(spot.X, spot.Z), spot.Z);
+            w.Commands.Enqueue(new DebugTeleport(you, spot) { Tick = w.Tick }); w.Commands.Enqueue(new FocusCommand(at) { Tick = w.Tick });
+            for (int h = 0; h <= 8; h++)
+            {
+                // two squads of the computer react to each other only on the player's screen (SightSystem.Gates): look at the place all the while
+                JailRun.Until(w, h == 0 ? 0.05 : 0.5, () => { typeof(World).GetProperty("ViewPosition", Any)!.SetValue(w, at); return false; });
+                var rows = new Dictionary<string, (int Up, int Down)>(); var ours = new List<string>();
+                for (int i = 0; i < w.Characters.HighWater; i++)
+                {
+                    if (!w.Characters.Next[i].Alive || w.Characters.Cold(i) is not { IsPlayer: false } c) continue;
+                    var p = w.Characters.Next[i].Position; if (Vector2.Distance(new(p.X, p.Z), new(at.X, at.Z)) > r) continue;
+                    string f = setup.Data.FactionRecord(c.Faction).Name; bool down = c.Medical is { } m && (m.Incapacitated || m.Dead);
+                    var x = rows.GetValueOrDefault(f); rows[f] = down ? (x.Up, x.Down + 1) : (x.Up + 1, x.Down);
+                    if (c.Name is "Disata Broken-Horn" or "Karok Long-Stride" or "Tora The Fearless") ours.Add($"{c.Name}{(down ? " (down)" : "")}");
+                }
+                Console.WriteLine($"   {h * 0.5:0.0} h  " + string.Join("; ", rows.OrderBy(x => x.Key).Select(x => $"{x.Key}: {x.Value.Up} up, {x.Value.Down} down")) + $"  | {string.Join(", ", ours)}");
+            }
+            return End("visit");
+        }
 
         int Scan()
         {

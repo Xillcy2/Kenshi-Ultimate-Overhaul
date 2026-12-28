@@ -380,10 +380,10 @@ sealed partial class Warfare
 
     // (3.8.0, the balance pass) the war chest's and the alliances' prices in the player's economy (Economy.cs); your own power's recruits cost what
     // its doctrine asks (a better army costs more a man)
-    long RecruitPriceFor(string nation, Options o) => Economy.Price(facts, o,
-        nation == Career.PlayerPower && facts.NationsByKey.TryGetValue(nation, out var p) ? facts.File.Realm.RecruitPriceOf(p.Prowess, I.RecruitPrice) : I.RecruitPrice);
+    long RecruitPriceFor(IWar g, string nation, Options o) => (long)Math.Ceiling(ChestShare(g) * Economy.Price(facts, o,
+        nation == Career.PlayerPower && facts.NationsByKey.TryGetValue(nation, out var p) ? facts.File.Realm.RecruitPriceOf(p.Prowess, I.RecruitPrice) : I.RecruitPrice));
 
-    long ArmsPriceNow(Options o) => Economy.Price(facts, o, I.ArmsPrice);
+    long ArmsPriceNow(IWar g, Options o) => (long)Math.Ceiling(ChestShare(g) * Economy.Price(facts, o, I.ArmsPrice));     // (3.20.0) the Guild's price
 
     long AlliancePriceNow(Options o) => Economy.Price(facts, o, I.AlliancePrice);
 
@@ -406,7 +406,7 @@ sealed partial class Warfare
             return;
         }
         men = Math.Min(men, room);
-        long price = men * RecruitPriceFor(n, o);
+        long price = men * RecruitPriceFor(g, n, o);
         if (g.PlayerMoney < price) { chronicle.Tell(NewsKind.Career, $"{men} recruits cost {price} cats; you have {g.PlayerMoney}."); return; }
         g.Pay(-price);
         spent += price;
@@ -422,7 +422,7 @@ sealed partial class Warfare
         var (ok, why) = ChestState(g, o);
         if (!ok) { chronicle.Tell(NewsKind.Career, $"You cannot pay for arms: {why}."); return; }
         string n = Career!.Served;
-        long price = ArmsPriceNow(o);
+        long price = ArmsPriceNow(g, o);
         if (g.PlayerMoney < price) { chronicle.Tell(NewsKind.Career, $"Arms for {Lower(NationName(n))} cost {price} cats; you have {g.PlayerMoney}."); return; }
         g.Pay(-price);
         spent += price;
@@ -603,7 +603,7 @@ sealed partial class Warfare
         {
             if (s.Kind != OpKind.Support || s.Town != a.Town || s.Joins != a.Nation || s.AtTarget < 0) continue;
             if (g.Assault(s.Faction, s.Id) is not { } l) continue;
-            add += WarMen(g, o, l.Standing) * Prowess(s.Nation, o);       // (1.3.0) its men still standing (an ally with none adds nothing)
+            add += WarMen(g, o, l.Standing, s) * Prowess(s.Nation, o);       // (1.3.0) its men still standing (an ally with none adds nothing)
         }
         return add;
     }
@@ -754,15 +754,15 @@ sealed partial class Warfare
         {
             double cap = Math.Max(0, I.RecruitCap) * Men(g, n);
             chest = $"{Sentence(N)}: {Strength(g, n, o):0} strength from {Manpower(g, n, o):0} men; {recruits.GetValueOrDefault(n):0} recruits of at most {cap:0} " +
-                    $"(they fade {I.RecruitDecay * 100:0}% a day). A recruit costs {RecruitPriceFor(n, o)} cats. Your purse: {g.PlayerMoney} cats.";
+                    $"(they fade {I.RecruitDecay * 100:0}% a day). A recruit costs {RecruitPriceFor(g, n, o)} cats. Your purse: {g.PlayerMoney} cats.";
             int step = Math.Max(1, I.RecruitStep);
             int room = (int)Math.Floor(RecruitRoom(g, n) / step) * step;
             foreach (int k in new[] { step, step * 2, step * 5 }.Where(x => x <= room).Distinct())
-                offers.Add((k, $"Pay: {k} recruits ({k * RecruitPriceFor(n, o)} cats)"));
-            if (room >= step && !offers.Any(x => x.Item1 == room)) offers.Add((room, $"Pay: {room} recruits ({room * RecruitPriceFor(n, o)} cats)"));
+                offers.Add((k, $"Pay: {k} recruits ({k * RecruitPriceFor(g, n, o)} cats)"));
+            if (room >= step && !offers.Any(x => x.Item1 == room)) offers.Add((room, $"Pay: {room} recruits ({room * RecruitPriceFor(g, n, o)} cats)"));
             if (room < step) chest += " Their ranks are full for now.";
             arms = armedUntil.TryGetValue(n, out int until) && until >= chronicle.Day
-                ? $"Arm them again ({ArmsPriceNow(o)} cats: armed until day {until} now)" : $"Arm them ({ArmsPriceNow(o)} cats: prowess +{I.ArmsBonus:0.##} for {I.ArmsDays} days)";
+                ? $"Arm them again ({ArmsPriceNow(g, o)} cats: armed until day {until} now)" : $"Arm them ({ArmsPriceNow(g, o)} cats: prowess +{I.ArmsBonus:0.##} for {I.ArmsDays} days)";
         }
         var (allyOk, allyWhy) = AllianceState(o);
         var partners = new List<(string, string)>();

@@ -50,6 +50,13 @@ sealed class Options
     [Setting("Days an army may march", Hint = "An assault that has not reached its town after this many days turns back.", Min = 1, Max = 10, Step = 1)]
     public int MarchDays { get; set; } = 4;
 
+    // (3.20.0, a Discord thread of 2026-12-27) the long game (Balance.cs)
+    [Setting("Days small powers are left alone", Hint = "No army storms the towns of the small rebel powers (the Flotsam Ninjas, the Holy Nation Outlaws, the Anti-Slavers, the Rebel Farmers) before this day of the game. They can still be raided. 0: never sheltered.", Min = 0, Max = 120, Step = 10)]
+    public int ShelterDays { get; set; } = 30;
+
+    [Setting("Nations settle their own ruins", Hint = "A nation with ruins of its own (in KUO Standalone the Shek Kingdom's in the Stenn Desert) goes back to them, one after the other. Off: ruins stay empty until you settle them.", VisibleWhen = nameof(SettlersShown))]
+    public bool NationsSettle { get; set; } = true;
+
     // (3.18.0) a nation with no town left could never raise an army again
     [Setting("Fallen powers can return", Hint = "A power that has lost its last town, but still has a leader alive and free, rises in one of its own towns after the days below and drives the garrison out. Never in a town you hold or stand in. Needs \"Nations make war\". Off: it is gone for good.")]
     public bool Comebacks { get; set; } = true;
@@ -167,6 +174,10 @@ sealed class Options
     [Setting("Rescuers come only where their leader is held", Hint = "A faction sends people to free its leader only while you hold them: in a cage you own, or carried by one of yours. Off: a leader you once captured keeps bringing rescues on your base, also after you handed them to another faction's jail.")]
     public bool RescuesNeedCaptive { get; set; } = true;
 
+    // (Standalone 1.6.2, a player report: "taken every holy nation outpost and, somehow, they are still sending massive, regular raids to my base")
+    [Setting("Beaten nations stop raiding you", Hint = "A nation that holds no town sends no more raids on your towns, neither to free a leader you hold nor for revenge. It raids again if it wins a town back. Off: the game's own rule, where even an empty ruin that still bears its name is enough to march from.")]
+    public bool BeatenNationsStop { get; set; } = true;
+
     // (3.2.0, a player report: "when I hand over bounties at the HNO, they get loose immediately")
     [Setting("Captives stay down at the hand-over", Hint = "A captive you hand to a guard (a bounty, an arrest or a slave) is knocked out as you hand them over, as when you put an enemy down, so the guard can take them from you. Off: the game's own rule, where a guard can't take someone who woke up on your shoulder, so you are left carrying them.")]
     public bool CaptivesHeld { get; set; } = true;
@@ -190,6 +201,16 @@ sealed class Options
     // (3.15.0, a player report: "Kral's Chosen fights the Tech Hunters, then anyone in the Drifters faction is also instantly an enemy")
     [Setting("Drifters keep out of feuds", Hint = "The Drifters' standing with other peoples never changes because of a fight between them, and Drifters start no fights with peoples they are not at odds with. A standing already spoiled is put right when you load. Your own standing changes as always. Off: one Drifter's fight makes every Drifter an enemy.")]
     public bool DriftersNeutral { get; set; } = true;
+
+    // (3.20.0, player reports)
+    [Setting("Your own faction's goods are yours", Hint = "Taking, opening or entering anything in your own faction's towns is no crime, and nobody there attacks you for it. Hurting its people still is. Off: your people treat you as a thief, the game's own rule.", VisibleWhen = nameof(RisingPowerShown))]
+    public bool OwnGoods { get; set; } = true;
+
+    [Setting("Locked-in visitors start no riot", Hint = "A traveller who breaks a door to get OUT of a building he was locked into at night is not a burglar, so a caravan's visit no longer ends in a war. Off: the game's own rule.")]
+    public bool LockedInVisitors { get; set; } = true;
+
+    [Setting("Repair guards with no gear", Hint = "A town's soldiers who have neither gear nor skill (a mod they came from was changed or removed) are made afresh with their squad when the town next loads. Off: they stay as they are.")]
+    public bool RepairGuards { get; set; } = true;
 
     // (2.1.2, a player report) towns 2.1.1 and earlier emptied
     // (KUO Standalone) shown only while the edition needs the repair (RepairTownsShown): never on KUO Standalone's page
@@ -233,6 +254,10 @@ sealed class Options
     [Setting("Army size", Hint = "Times the men in every army, raid and ally the overhaul sends. The war plans with it, so a town falls as easily as at 1; armies are only bigger or smaller.", Min = 0.25f, Max = 4f, Step = 0.25f)]
     public float ArmySize { get; set; } = 1f;
 
+    // (3.20.0, a player: "150+ NPCs at ark was kind of a nightmare on my machine")
+    [Setting("Most soldiers in one army", Hint = "For slower computers: no army of the overhaul brings more soldiers than this into the world. Each then counts for more men, so towns you are not at fall as before; a siege you watch is easier for the defenders. 0: no limit.", Min = 0, Max = 100, Step = 5)]
+    public int MostSoldiers { get; set; }
+
     [Setting("Armies follow the game's raid size", Hint = "On: the overhaul's armies grow and shrink with the game's Raid size setting as well, and its wars plan with it (with big raids towns change hands faster). Off: the game's Raid size changes only the game's own raids. Either way they follow the Squad size setting, as the towns' garrisons do.")]
     public bool ArmiesFollowRaidSize { get; set; }
 
@@ -273,6 +298,10 @@ sealed class Options
     internal static bool CausesInFacts { get; set; } = true;
 
     internal static void UseCauses(int causes) => CausesInFacts = causes > 0;
+
+    /// <summary>(3.20.0) the ruins' row shows only with a ruin to settle in the facts in use.</summary>
+    internal static bool SettlersInFacts { get; set; }
+    public bool SettlersShown => SettlersInFacts;
 
     public bool CommonCauseShown => CausesInFacts;
 

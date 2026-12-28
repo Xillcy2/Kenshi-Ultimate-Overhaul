@@ -56,7 +56,7 @@ sealed class WorldGame(PopulationData data) : IWar
     public string SiteCurrent(int site) => data.Sites[site].Replacement?.Id ?? data.Sites[site].Record.Id;
     public Vector3 SitePosition(int site) => data.Sites[site].Position;
 
-    int PlayerFaction => W.Player.Faction >= 0 ? W.Player.Faction : data.PlayerFaction;
+    internal int PlayerFaction => W.Player.Faction >= 0 ? W.Player.Faction : data.PlayerFaction;
 
     public string? SiteNext(int site)
     {
@@ -355,7 +355,7 @@ sealed class WorldGame(PopulationData data) : IWar
 
     public float SiteRadius(int site) => data.Sites[site].Town.Radius;
 
-    string? FactionId(int f) => f >= 0 && f < data.Relations.Count ? data.Relations.Factions[f].Id : null;
+    internal string? FactionId(int f) => f >= 0 && f < data.Relations.Count ? data.Relations.Factions[f].Id : null;
 
     /// <summary>A character's key that stays the same across saves: its record, its name and its portrait serial (rolled once at spawn and saved).</summary>
     internal static ulong KeyOf(CharacterCold c) => Rng.Mix(Rng.StableHash(c.RecordId + "|" + c.Name) ^ ((ulong)(c.PortraitSerial ?? 0) << 1));
@@ -603,6 +603,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
         // (3.10.0) an ambush the player lays watches their blows too, with "Your fighting wears nations down" off
         BlowHook.On = Options.Snapshot.Wars && (Options.Snapshot.PlayerBlows || War.SortieActive);
         WarBounties.On = Options.Snapshot.WarNoBounties;
+        (Household.Own, Household.LockedIn) = (Options.Snapshot.OwnGoods, Options.Snapshot.LockedInVisitors);     // (3.20.0)
         game.Use(world);
         Banners.Step(population, facts, Options.Snapshot.HolderBanners);      // (3.18.0) what is drawn only: no state
         if (!warned)

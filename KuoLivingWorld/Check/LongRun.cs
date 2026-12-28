@@ -359,7 +359,7 @@ static class LongRun
                 bool byAssault = ledger.Any(e => e.Town == town && Math.Abs(e.Day - day) <= 1 && e.Assault);
                 bool byAbandon = ledger.Any(e => e.Town == town && Math.Abs(e.Day - day) <= 1 && !e.Assault);
                 double ruinedDays = (world.GameHours - ruinedSince.GetValueOrDefault(s, start)) / 24;
-                string why = byAssault ? "assault" : byAbandon ? "abandoned (its nation has no leader left)" : changedLeaders.Count > 0 ? "a leader's state (succession)"
+                string why = byAssault ? "assault" : byAbandon ? ruinedSince.ContainsKey(s) ? "its own nation settled the ruin" : "abandoned (its nation has no leader left)" : changedLeaders.Count > 0 ? "a leader's state (succession)"
                     : Rebuilt(facts.File.Recovery, town, holders[s], ruinedDays) ? $"rebuilt by its recovery clock after {ruinedDays:0} days" : "UNEXPLAINED";
                 if (why == "UNEXPLAINED") unexplained++;
                 string name = facts.TownsByRecord[town].Name;

@@ -238,7 +238,7 @@ sealed class Career
     {
         if (!options().CareerOn) return [];
         return facts.File.Nations
-            .Where(nation => nation.Key != served && Risen(nation.Key) && !HostileToPlayer(g, nation))
+            .Where(nation => nation.Key != served && !nation.RaidsOnly && Risen(nation.Key) && !HostileToPlayer(g, nation))
             .Select(nation => Offer(nation))
             .ToArray();
     }
@@ -247,7 +247,7 @@ sealed class Career
     internal bool ConfirmEnlistment(IWar g, EnlistmentOffer offer)
     {
         if (!options().CareerOn || offer.Nation == served ||
-            !facts.NationsByKey.TryGetValue(offer.Nation, out var nation) ||
+            !facts.NationsByKey.TryGetValue(offer.Nation, out var nation) || nation.RaidsOnly ||
             HostileToPlayer(g, nation) || Offer(nation) != offer)
             return false;
 

@@ -155,7 +155,7 @@ sealed class Assault
 /// </summary>
 sealed partial class Warfare
 {
-    internal const int SaveVersion = 10;
+    internal const int SaveVersion = 11;
     readonly Facts facts;
     readonly Chronicle chronicle;
     readonly Func<Options> options;
@@ -237,7 +237,7 @@ sealed partial class Warfare
     /// <summary>The nations that have not risen (for the Career page's list of nations, drawn off the tick).</summary>
     internal IReadOnlyList<string> Unrisen() => HasWaiting ? [.. facts.File.Nations.Select(n => n.Key).Where(k => !Risen(k))] : [];
 
-    bool HoldsTown(IPolitics g, string nation) => chronicle.Tracked.Any(s => HolderNation(g, s) == nation);
+    internal bool HoldsTown(IPolitics g, string nation) => chronicle.Tracked.Any(s => HolderNation(g, s) == nation);
 
     /// <summary>Every political day: each waiting war whose nations both hold a town now breaks out (its war flags set once, one news item). It never
     /// waits again, even if a side later loses its last town.</summary>
@@ -296,16 +296,13 @@ sealed partial class Warfare
         foreach (int s in chronicle.Tracked)
         {
             if (chronicle.Town(s) is not { } town || HolderNation(g, s) != nation) continue;
-            int squads = OwnNation(town.Town) == nation
-                ? facts.File.Defence.GetValueOrDefault(town.Town)
-                : ConquestsOf(town.Town).FirstOrDefault(c => c.Nation == nation)?.DefenceSquads ?? facts.File.Defence.GetValueOrDefault(town.Town);
-            men += Math.Max(0, squads) * per;
+            men += Math.Max(0, SquadsOf(town.Town, nation)) * per * LevyShareOf(town.Town, nation);     // (3.20.0) Balance.cs
         }
         return men;
     }
 
     /// <summary>The men a nation can field now: its towns' men less its losses, with its recruits (1.2.0).</summary>
-    internal double Manpower(IPolitics g, string nation, Options o) => Math.Max(0, Men(g, nation) - LossOf(nation) + RecruitsOf(nation, o));
+    internal double Manpower(IPolitics g, string nation, Options o) => Math.Max(0, Men(g, nation) * SurgeMen(g, nation) - LossOf(nation) + RecruitsOf(nation, o));
 
     /// <summary>A nation's strength: its men less its losses, with its recruits, times its prowess.</summary>
     internal double Strength(IPolitics g, string nation, Options o) => Manpower(g, nation, o) * Prowess(nation, o);
@@ -319,7 +316,8 @@ sealed partial class Warfare
     }
 
     /// <summary>A nation's strength against one enemy: its own, with the share of its allies' against that enemy (1.2.0).</summary>
-    internal double Effective(IPolitics g, string nation, string enemy, Options o) => Strength(g, nation, o) + AllyPart(g, nation, enemy, o);
+    internal double Effective(IPolitics g, string nation, string enemy, Options o) =>
+        Strength(g, nation, o) * BackerFactor(g, nation, enemy, o) + AllyPart(g, nation, enemy, o);
 
     internal double Ratio(IPolitics g, string nation, string enemy, Options o) => Effective(g, nation, enemy, o) / Math.Max(1, Effective(g, enemy, nation, o));
 
@@ -518,6 +516,7 @@ sealed partial class Warfare
         Abandon(g);
         EndHeldAgain(g);
         Comebacks(g, day, o);    // (3.18.0) a nation with no town left rises in one of its own
+        LongGame(g, day, o);     // (3.20.0)
         SearchHomes(g, day, o);
         Heal(day);
         HandDaily(g, day, o);
@@ -592,7 +591,7 @@ sealed partial class Warfare
         foreach (var (i, w) in WarsOf(nation))
         {
             if (Resting(i) || Regrouping(i, nation, day)) continue;
-            double chance = Math.Clamp(w.Chance * o.WarIntensity, 0, 1);
+            double chance = Math.Clamp(w.Chance * o.WarIntensity * SurgeChance(g, nation), 0, 1);
             ulong key = Rng.StableHash(nation) ^ ((ulong)(uint)day << 20) ^ ((ulong)(uint)i << 48) ^ 0xA55A17u;
             if (g.Roll(key) < chance) (fronts ??= []).Add(i);
         }
@@ -607,6 +606,7 @@ sealed partial class Warfare
         {
             if (!fronts.Contains(i)) continue;
             string enemy = Other(w, nation);
+            if (Beset(enemy, nation)) continue;        // (3.20.0) one siege at a time against a nation
             int force = InForce(i, nation) ? InForceArmy(army) : army;     // (3.7.0) the siege after a regroup marches in force
             if (PickSiege(g, nation, enemy, origins, force, o) is not { } t) continue;
             if (best is null || Before(enemy == focus, t.D, t.Town, best.Value.Enemy == focus, best.Value.D, best.Value.Town))
@@ -664,6 +664,7 @@ sealed partial class Warfare
         foreach (int s in chronicle.Tracked)
         {
             if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy || !CanTarget(nation, enemy, town)) continue;
+            if (Sheltered(enemy, town.Town, o)) continue;     // (3.20.0) a small power early in a game
             if (Shielded(town.Town)) continue;          // (3.18.0) its people have just come back to it
             string? faction = null;
             bool retake = false;
@@ -682,7 +683,7 @@ sealed partial class Warfare
                 // A rising (a guerrilla winning back its own town) needs the garrison worn down first: ambushes on its roads or a raid's plunder.
                 if (ownOnly && PressureOn(town.Town) == 0 && !Plundered(town.Town)) continue;
             }
-            if (minOdds > 0 && Odds(ArmyMen(army) * PlanScale(g, o) * Prowess(nation, o), Defence(g, town.Town, s, enemy, o)) < minOdds) continue;
+            if (minOdds > 0 && Odds(ArmyMen(army) * PlanScale(g, o) * Prowess(nation, o), Defence(g, town.Town, s, enemy, o, nation)) < minOdds) continue;
             var (d, staging) = Nearest(origins, XZ(g.SitePosition(s)));
             if (best is null || d < best.Value.D || (d == best.Value.D && string.CompareOrdinal(town.Town, best.Value.Town) < 0))
                 best = (s, faction, retake, d, town.Town, staging);
@@ -759,7 +760,7 @@ sealed partial class Warfare
             if (!called) nextAssaultDay[nation] = day + 1;
             return "they have no army that can march";
         }
-        var (id, result) = g.StartAssault(camp.Faction, camp.Campaign, site, forces, SpawnScale(g, options()));
+        var (id, result) = g.StartAssault(camp.Faction, camp.Campaign, site, forces, SpawnScale(g, options()) * HostShare(g, options(), forces));
         if (id < 0)
         {
             if (!called) nextAssaultDay[nation] = day + 1;
@@ -909,7 +910,7 @@ sealed partial class Warfare
                     ? "scattered on the way" : "is broken before it can take the town");
                 continue;
             }
-            a.Men = (int)Math.Round(WarMen(g, o, l.Men));
+            a.Men = (int)Math.Round(WarMen(g, o, l.Men, a));
             if (!l.Loaded && l.Standing <= 0)
             {
                 // (1.3.0) No man of it left standing (its squads died while they were in the world, then left it): broken, whatever the engine
@@ -974,7 +975,7 @@ sealed partial class Warfare
                     continue;
                 }
                 if (hours < S.RaidHours || (defenders >= 0 && hours < S.RaidHours * 2)) continue;
-                double band = Math.Max(1, WarMen(g, o, l.Standing)) * Prowess(a.Nation, o);        // (1.3.0) the men still standing (above 0: see the break above)
+                double band = Math.Max(1, WarMen(g, o, l.Standing, a)) * Prowess(a.Nation, o);        // (1.3.0) the men still standing (above 0: see the break above)
                 double guard = RaidGuard(g, a.Town, site, holderNation, o) + ReliefDefence(g, a, o);    // (3.11.0) a city's outskirts; allies' relief
                 // (3.9.0) a side struck on a second front by the other's common cause fights with part of its strength drawn off
                 band *= DrawnFactor(DrawnBy(g, a.Nation, holderNation, a.Town));
@@ -992,12 +993,12 @@ sealed partial class Warfare
                 continue;
             }
             if (hours < r.SiegeHours) continue;
-            double attack = Math.Max(1, WarMen(g, o, l.Standing)) * Prowess(a.Nation, o) + JointAttack(g, a, o);     // (1.3.0) the men still standing
-            double defence = (Defence(g, a.Town, site, holderNation, o) + ReliefDefence(g, a, o)) * (a.Shaken ? 0.75 : 1);   // (3.11.0) allies' relief
+            double attack = Math.Max(1, WarMen(g, o, l.Standing, a)) * Prowess(a.Nation, o) + JointAttack(g, a, o);     // (1.3.0) the men still standing
+            double defence = (Defence(g, a.Town, site, holderNation, o, a.Nation) + ReliefDefence(g, a, o)) * (a.Shaken ? 0.75 : 1);   // (3.11.0) allies' relief
             // (3.9.0) a side struck on a second front by the other's common cause fights with part of its strength drawn off
             string? attackerDrawn = DrawnBy(g, a.Nation, holderNation, a.Town), defenderDrawn = DrawnBy(g, holderNation, a.Nation, a.Town);
-            attack *= DrawnFactor(attackerDrawn);
-            defence *= DrawnFactor(defenderDrawn);
+            attack *= DrawnFactor(attackerDrawn) * BackerFactor(g, a.Nation, holderNation, o);          // (3.20.0) the Guild's goods
+            defence *= DrawnFactor(defenderDrawn) * BackerFactor(g, holderNation, a.Nation, o);
             ulong key = Rng.StableHash(a.Town) ^ ((ulong)(uint)a.StartDay << 24) ^ (Rng.StableHash(a.Nation) << 1) ^ 0x5EED5u;
             bool taken = g.Roll(key) < Odds(attack, defence);
             if (taken && defenderDrawn is not null)
@@ -1020,7 +1021,7 @@ sealed partial class Warfare
         ulong key = Rng.StableHash(a.Town) ^ ((ulong)(uint)a.StartDay << 24) ^ (Rng.StableHash(a.Nation) << 2) ^ 0xF1E1Du;
         if (g.Roll(key) >= chance) return;
         double hostMen = ArmyMen(Army(g, e, o)) * PlanScale(g, o);
-        double marching = Math.Max(1, WarMen(g, o, l.Standing));      // (1.3.0) the men still standing, not the count gathered at the start
+        double marching = Math.Max(1, WarMen(g, o, l.Standing, a));      // (1.3.0) the men still standing, not the count gathered at the start
         double attack = marching * Prowess(a.Nation, o), host = hostMen * Prowess(e, o);
         battles++;
         string town = chronicle.Town(site)?.Name ?? a.Town;
@@ -1042,10 +1043,11 @@ sealed partial class Warfare
 
     /// <summary>A town's unseen defence: its squads' men (by strength, a taken town's are the garrison its conquest row places), its walls, a new
     /// garrison, the ambushes on its roads, a raid's plunder, the holder's prowess.</summary>
-    double Defence(IWar g, string town, int site, string? holderNation, Options o)
+    internal double Defence(IWar g, string town, int site, string? holderNation, Options o, string? attacker = null)
     {
         var r = facts.File.WarRules;
-        int squads = facts.File.Defence.GetValueOrDefault(town, 2);
+        int squads = holderNation is null ? facts.File.Defence.GetValueOrDefault(town, 2)
+            : Math.Max(facts.File.Defence.GetValueOrDefault(town, 2), OwnNation(town) == holderNation ? SquadsOf(town, holderNation, 2) : 0);
         if (ByStrength(o) && holderNation is not null && OwnNation(town) != holderNation
             && ConquestsOf(town).FirstOrDefault(c => c.Nation == holderNation) is { } held) squads = held.DefenceSquads;
         double d = Math.Max(1, squads) * r.DefencePerSquad;
@@ -1056,7 +1058,7 @@ sealed partial class Warfare
             d *= Math.Max(0, 1 - S.PressureCut * PressureOn(town));
             if (Plundered(town)) d *= S.RaidShock;
         }
-        if (holderNation is not null) d *= Prowess(holderNation, o);
+        if (holderNation is not null) d *= Prowess(holderNation, o) * FrontFactor(g, site, holderNation, attacker);     // (3.20.0) Bast while its champion lives
         return d;
     }
 
@@ -1391,6 +1393,7 @@ sealed partial class Warfare
         AidLines(list);
         FightLines(list);
         ComebackLines(o, list);  // (3.18.0)
+        LongGameLines(g, o, list);  // (3.20.0)
         SortieLines(list);       // (3.10.0) the ambushes the player laid
         if (o.Skirmishes && Skirmishes > 0)
             list.Add($"Skirmishes: {ambushes} {(ambushes == 1 ? "ambush" : "ambushes")} struck, {ambushesFailed} failed; {raidsWon} {(raidsWon == 1 ? "raid" : "raids")} " +
@@ -1464,7 +1467,9 @@ sealed partial class Warfare
         // (3.10.0) version 7 only with musters or ambushes in the facts (the normal KUO's); without (KUO Standalone's), byte for byte version 6
         // (3.18.0) version 10 only with a nation that waits for a way back, or a shielded town; it always has version 9's block and its flag
         bool comeback = ComebackSaved;
-        w.Write(comeback ? SaveVersion : reports.Count > 0 ? 9 : FieldOrdersSaved ? 8 : 6);
+        bool added = facts.File.Wars.Any(x => x.Added);     // (3.20.0) version 11: version 10, its wars numbered with the ones 3.20.0 added
+        if (added) comeback = true;
+        w.Write(added ? SaveVersion : comeback ? 10 : reports.Count > 0 ? 9 : FieldOrdersSaved ? 8 : 6);
         w.Write(declared);
         w.Write(won);
         w.Write(lost);
@@ -1560,6 +1565,7 @@ sealed partial class Warfare
     internal string? Read(BinaryReader r)
     {
         int v = r.ReadInt32();
+        bool before = v < 11;
         if (v is < 1 or > SaveVersion) return $"saved wars version {v} is not {SaveVersion}: the wars start afresh";
         declared = r.ReadBoolean();
         won = r.ReadInt32();
@@ -1621,6 +1627,7 @@ sealed partial class Warfare
             foreach (var order in musters) RememberOrder(order.Nation, order.Town);
             if (sortie is { } mission) RememberOrder(mission.Nation, mission.Town);
         }
+        if (before) MoveOldWars();               // (3.20.0)
         if (ReadBrokenOut(r) is { } waiting) return waiting;      // (Task 5.3) after every versioned part
         // The engine does not save a campaign's phase timer: an assault at the walls lays its siege again from the load.
         foreach (var a in assaults) { a.AtTarget = -1; a.LastLook = -1; }

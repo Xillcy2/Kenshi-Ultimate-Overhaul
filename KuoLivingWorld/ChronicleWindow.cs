@@ -266,7 +266,7 @@ sealed class ChronicleView(UiRegistration r)
             top += 6 * s;
             foreach (var n in facts.File.Nations)
             {
-                if (wv.Unrisen.Contains(n.Key) && wv.Served != n.Key) continue;     // (Task 7.2, review R1 M-3) the one you serve keeps its Leave button
+                if ((n.RaidsOnly || wv.Unrisen.Contains(n.Key)) && wv.Served != n.Key) continue;     // (Task 7.2, review R1 M-3) the one you serve keeps its Leave button
                 if (top > h - 80 * s) break;
                 var m = wv.Merit.FirstOrDefault(x => x.Nation == n.Key);
                 bool serving = wv.Served == n.Key;

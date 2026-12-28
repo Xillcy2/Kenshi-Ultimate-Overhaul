@@ -96,7 +96,7 @@ sealed partial class Warfare
         {
             if (s.Kind != OpKind.Relief || s.Town != a.Town || s.Joins != a.Nation || s.AtTarget < 0) continue;
             if (g.Assault(s.Faction, s.Id) is not { } l) continue;
-            add += WarMen(g, o, l.Standing) * Prowess(s.Nation, o);
+            add += WarMen(g, o, l.Standing, s) * Prowess(s.Nation, o);
         }
         return add;
     }
