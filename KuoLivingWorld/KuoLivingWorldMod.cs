@@ -46,6 +46,7 @@ public sealed class KuoLivingWorldMod : IMod
         TownRepair.Use(f.Edition);          // (KUO Standalone) one rule for both old-save repairs, before any save is read
         Options.Use(f.Edition);             // (KUO Standalone, Task 2.6a) which edition's settings rows show, before the page is made
         f = f.WithRaceLayer(KenshiRacesOn, out int peoplesLeftOut);
+        Options.WarBannersInGame = f.Edition is null && WarBanners.Present(c.Data);     // (3.21.0)
         Options.SettlersInFacts = f.Conquests.Any(x => x.Settles);     // (3.20.0)
         Options.UseCauses(f.CommonCauses.Count);     // (KUO Standalone, Task 7.0) the common causes' row shows only with a cause in the facts in use
         Options.UseFieldOrders(f.Muster is not null, f.Sortie is not null);     // (3.10.0) musters and ambushes: their rows only with their blocks
@@ -188,6 +189,15 @@ public sealed class KuoLivingWorldMod : IMod
         catch (Exception e) { banners = $"off ({e.GetType().Name}: {e.Message})"; }
         if (banners != "on") c.LogError($"banners of taken towns {banners}: a taken town keeps its first owner's banners");
         c.Log($"taken towns stay taken {keep}; Drifters keep out of feuds {peace}; banners follow the holder {banners}");
+        // (3.21.0) the armies march under their banners (WarBanners.cs); the normal KUO only
+        if (f.Edition is null)
+        {
+            string marching;
+            try { marching = WarBanners.Install(c.Harmony, c.Data, c.RngPurpose); }
+            catch (Exception e) { marching = $"off ({e.GetType().Name}: {e.Message})"; }
+            if (marching != "on") c.LogError($"war banners {marching}: armies march without them");
+            else c.Log($"war banners on: {Options.Live.WarBannerShare}% of every army's soldiers");
+        }
         MapLayer.NationColours = facts.File.Nations.SelectMany(n => n.Factions.Select(f => (Name: facts.FactionName(f), n.Colour)))
             .GroupBy(x => x.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => MapLayer.Hex(g.First().Colour), StringComparer.Ordinal);
 

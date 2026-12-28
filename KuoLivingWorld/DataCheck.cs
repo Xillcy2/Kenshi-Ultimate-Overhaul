@@ -45,7 +45,7 @@ public static class DataCheck
                 + "subscribe to Kaizo Expanded and disable Kaizo.");
         }
 
-        var missing = Required.Where(r => Index(r) < 0 && !(r == KaizoExpanded && kaizo)).ToList();
+        var missing = Required.Append(WarBanners.File).Where(r => Index(r) < 0 && !(r == KaizoExpanded && kaizo)).ToList();     // (3.21.0) the banners
         if (missing.Count > 0)
             problems.Add($"Kenshi Ultimate Overhaul needs {Join(missing)}, which {(missing.Count == 1 ? "is" : "are")} not enabled.");
 
@@ -57,6 +57,12 @@ public static class DataCheck
                 problems.Add($"Kenshi Ultimate Overhaul must load after {Join(below)}: put it below {(below.Count == 1 ? "it" : "them")} "
                     + "in the launcher (Arrange does it), or best at the end of your list.");
         }
+        // (3.21.0) the banner mod was saved over the base game's towns: after the big mods it puts old town names and shops back
+        int banners = Index(WarBanners.File);
+        var above = new[] { KaizoExpanded, Uwe }.Where(r => Index(r) >= 0 && Index(r) < banners).ToList();
+        if (above.Count > 0)
+            problems.Add($"{Join([WarBanners.File])} must load before {Join(above)}: put it above {(above.Count == 1 ? "it" : "them")} in the launcher. "
+                + "Below, some towns get their old names back and lose shops.");
         // (KUO Standalone) both editions enabled: only one of the two code mods runs, and it may be this one
         if (Index("KUO Standalone.mod") >= 0)
             problems.Add("Kenshi Ultimate Overhaul and KUO Standalone are both enabled. Use only one: this one with Universal Wasteland Expansion, "
@@ -88,7 +94,8 @@ public static class DataCheck
 
     static string Join(List<string> files)
     {
-        var names = files.Select(f => Path.GetFileNameWithoutExtension(f)).ToList();
+        // the banner mod's file is called only "Banner": the player needs the name on its page
+        var names = files.Select(f => f == WarBanners.File ? "Sashimono: Banners of the Wasteland (Banner)" : Path.GetFileNameWithoutExtension(f)).ToList();
         return names.Count switch
         {
             1 => names[0],

@@ -206,7 +206,7 @@ static class UiFrame
         // (3.1.1) the mod-list warning: drawn whole at the top while there is one, gone after its X, absent without one
         ChronicleState.Open = false;
         Check(!frame.Any(c => c.Caption.Contains("original Kenshi Kaizo", StringComparison.Ordinal)), $"{label}: no mod-list warning when the list is right");
-        var problems = DataCheck.Problems(["gamedata.base", "Kaizo Expanded.mod", "Universal Wasteland Expansion.mod", "Kaizo.mod",
+        var problems = DataCheck.Problems(["gamedata.base", "Banner.mod", "Kaizo Expanded.mod", "Universal Wasteland Expansion.mod", "Kaizo.mod",
             "UWE - Kaizo Compatibility Patch.mod", "Kenshi Ultimate Overhaul.mod"], "Kenshi Ultimate Overhaul.mod");
         DataCheck.Warnings = problems;
         DataCheck.Hidden = false;

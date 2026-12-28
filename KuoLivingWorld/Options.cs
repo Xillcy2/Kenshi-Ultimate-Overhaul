@@ -68,6 +68,14 @@ sealed class Options
     [Setting("Banners follow the town's holder", Hint = "The banners on a town's walls and buildings are those of whoever holds it now. None when they have no banner of their own, for your own faction, and in ruins. Off: the banners of the town's first owner stay.")]
     public bool HolderBanners { get; set; } = true;
 
+    // (3.21.0) the armies' own banners (WarBanners.cs)
+    [Setting("Soldiers with a banner in an army, percent", Hint = "How many soldiers of a war's armies and raiding parties wear their nation's banner on their back (the mod Sashimono). The armed people of a town raise theirs too when a siege stands at its walls. Only armies that appear after a change follow it. Lower is faster on a slow computer. 0: only the one or so per squad that Sashimono itself gives.", Min = 0, Max = 100, Step = 5, VisibleWhen = nameof(WarBannersShown))]
+    public int WarBannerShare { get; set; } = 35;
+
+    [Setting("Your armies' banner", Hint = "The banner the armies of your own faction (My Faction) march under, in your faction's colours. Needs the setting above.",
+        Options = ["Crossed Cleavers", "Beak Thing", "Bonedog", "Bloody Hand", "Empty Bowl", "Beep", "Triquetra", "None"], VisibleWhen = nameof(WarBannersShown))]
+    public string OwnWarBanner { get; set; } = "Crossed Cleavers";
+
     // (War by strength) how nations fight: by their strength, with skirmishes
     [Setting("Strength decides the war", Hint = "A nation storms towns only when it is strong enough; weaker ones raid and ambush patrols and caravans. Off: every nation storms towns as in 1.0.2.")]
     public bool ByStrength { get; set; } = true;
@@ -302,6 +310,10 @@ sealed class Options
     /// <summary>(3.20.0) the ruins' row shows only with a ruin to settle in the facts in use.</summary>
     internal static bool SettlersInFacts { get; set; }
     public bool SettlersShown => SettlersInFacts;
+
+    /// <summary>(3.21.0) the banner rows show only in the normal KUO with the banner mod's records in the game.</summary>
+    internal static bool WarBannersInGame { get; set; } = true;
+    public bool WarBannersShown => WarBannersInGame;
 
     public bool CommonCauseShown => CausesInFacts;
 

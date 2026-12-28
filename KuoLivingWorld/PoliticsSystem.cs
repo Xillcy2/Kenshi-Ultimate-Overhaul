@@ -540,6 +540,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
         this.facts = facts;
         siteRecords = [.. data.Sites.Select(s => s.Record.Id)];
         TownRepair.Reset();                 // (2.1.2) a new world: nothing to repair until a save's sidecar says so
+        WarBanners.Reset();                 // (3.21.0)
         if (roster is not null) recruiters = new Recruiters(data, roster);
         game = new WorldGame(data);
         Chronicle = new Chronicle(facts, siteRecords, () => Options.Snapshot);
@@ -640,6 +641,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
                 foreach (var line in told) Chronicle.Tell(NewsKind.Career, line);
             }
             if (Chronicle.Started && Options.Snapshot.Wars) War.Watch(game);
+            WarBanners.Step(world, population, War.Assaults, Chronicle.SiteOf);      // (3.21.0) a besieged town raises its banners
             // (3.10.0) the musters whose hour has come leave, and the ambush's clocks (Watch returns early without an operation under way)
             if (Chronicle.Started && Options.Snapshot.Wars) War.FieldOrders(game);
             PublishWar();
@@ -687,6 +689,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
         WriteAll(stream, Chronicle, War, Career);
         recruiters?.Write(stream);
         TownRepair.Write(stream);           // (2.1.2) last: a save without it was made before 2.1.2
+        WarBanners.Write(stream);           // (3.21.0) after it: a save without it answers its sieges afresh
     }
 
     public void Read(Stream stream)
@@ -698,6 +701,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
             recruiters?.Read(stream);
             read = true;
             KuoLivingWorldMod.Context?.Log(TownRepair.Read(stream));
+            WarBanners.Read(stream);        // (3.21.0)
         }
         catch (Exception e)
         {

@@ -17,7 +17,7 @@ static class DataCheckRun
         else { failures++; Console.WriteLine($"FAIL  {what}"); }
     }
 
-    static readonly string[] Base = ["gamedata.base", "Newwworld.mod", "Dialogue.mod", "rebirth.mod"];
+    static readonly string[] Base = ["gamedata.base", "Newwworld.mod", "Dialogue.mod", "rebirth.mod", "Banner.mod"];     // (3.21.0) the banner mod is required too, above the big mods
 
     /// <summary>(Task 1.9c) Every method call in a type's compiled code (its nested types too, where lambdas go): (calling method, Type.Method).
     /// Reads call and callvirt tokens from the IL; a byte that only looks like one doesn't resolve and is skipped.</summary>
@@ -51,6 +51,12 @@ static class DataCheckRun
     {
         var right = P("Kaizo Expanded.mod", "Universal Wasteland Expansion.mod", "UWE - Kaizo Compatibility Patch.mod", Kuo);
         Check(right.Count == 0, $"the README's order: no warning{(right.Count > 0 ? ": " + string.Join(" | ", right) : "")}");
+
+        var low = DataCheck.Problems([.. Base.Where(b => b != "Banner.mod"), "Kaizo Expanded.mod", "Universal Wasteland Expansion.mod", "UWE - Kaizo Compatibility Patch.mod", "Banner.mod", Kuo], Kuo);
+        Check(low.Count == 1 && low[0].Contains("(Banner) must load before Kaizo Expanded and Universal Wasteland Expansion: put it above them"), $"the banner mod below the big mods: one sentence: {string.Join(" | ", low)}");
+        var noBanners = DataCheck.Problems([.. Base.Where(b => b != "Banner.mod"), "Kaizo Expanded.mod", "Universal Wasteland Expansion.mod", "UWE - Kaizo Compatibility Patch.mod", Kuo], Kuo);
+        Check(noBanners is ["Kenshi Ultimate Overhaul needs Sashimono: Banners of the Wasteland (Banner), which is not enabled."], $"the banner mod missing: one sentence with the name on its page: {string.Join(" | ", noBanners)}");
+        Check(KuoLivingWorld.WarBanners.Wanted(10, 35) == 4 && KuoLivingWorld.WarBanners.Wanted(1, 5) == 1 && KuoLivingWorld.WarBanners.Wanted(10, 0) == 0 && KuoLivingWorld.WarBanners.Wanted(10, 100) == 10, "war banners: the share rounds up, 0 is none, 100 is everyone");
 
         // What the launcher's Arrange makes of Steam's subscriptions: the patch's .mod header needs Kaizo.mod, so it goes just before the patch.
         var both = P("Kaizo Expanded.mod", "Universal Wasteland Expansion.mod", "Kaizo.mod", "UWE - Kaizo Compatibility Patch.mod", Kuo);

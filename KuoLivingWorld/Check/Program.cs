@@ -56,6 +56,7 @@ static class Program
             "drift" => DriftRun.Run(args.Skip(1).ToArray()),
             "places" => PlacesRun.Run(args.Skip(1).ToArray()),
             "house" => HouseRun.Run(args.Skip(1).ToArray()),
+            "warbanners" => WarBannerRun.Run(args.Skip(1).ToArray()),
             "naked" => NakedRun.Run(args.Skip(1).ToArray()),
             "settle" => SettleRun.Run(args.Skip(1).ToArray()),
             "comeback" => ComebackRun.Run(args.Skip(1).ToArray()),
