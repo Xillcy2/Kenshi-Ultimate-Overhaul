@@ -380,7 +380,7 @@ static class LongRun
                     typeof(SimCommand).GetProperty("Tick")!.SetValue(c, world.Tick);
                     world.Commands.Enqueue(c);
                 }
-                if (Environment.GetEnvironmentVariable("LR_SERVE") is { Length: > 0 } lrServe && dayN == 0) Order("ServeCommand", lrServe);
+                if (Environment.GetEnvironmentVariable("LR_SERVE") is { Length: > 0 } lrServe && dayN == int.Parse(Environment.GetEnvironmentVariable("LR_SERVE_DAY") ?? "0")) Order("ServeCommand", lrServe);
                 if (Environment.GetEnvironmentVariable("LR_DONATE") is { Length: > 0 } lrDonate && dayN > 0)
                     foreach (var to in lrDonate.Split(',')) { world.Player.Money = 1_000_000; Order("AidPowerCommand", to, 1000); }
                 dayN++;

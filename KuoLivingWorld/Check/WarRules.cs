@@ -881,6 +881,47 @@ static class WarRulesCheck
 
     static int BreaksOut(Rig r) => r.C.News.Count(n => n.Text == "War breaks out between The First Realm and The Second Realm.");
 
+    /// <summary>(3.24.0) A war that waits for a leader's fall (when_fallen): the Big Grim rule, on the same world. Both nations hold a town from the start.</summary>
+    static Rig ForFallen()
+    {
+        var options = new Options();
+        var f0 = Facts();
+        var facts = KuoLivingWorld.Facts.From(f0.File with
+        {
+            Wars = [new WarFact { A = "N1", B = "N2", Chance = 1, WhenFallen = "L2", News = "The big one is gone.", Later = true },
+                    // as My Faction lists them: at rest, with every nation
+                    new WarFact { A = Career.PlayerPower, B = "N1", Chance = 0 }, new WarFact { A = Career.PlayerPower, B = "N2", Chance = 0 }],
+        });
+        var g = new FakeWar { FallsWithRuler = false, ForceRoll = 0.999 };
+        var c = new Chronicle(facts, ["T", "E"], () => options);
+        var (w, k) = PoliticsSystem.Wire(facts, c, () => options);
+        c.Step(g);
+        return new Rig { G = g, C = c, W = w, K = k, O = options };
+    }
+
+    static void FallenChecks()
+    {
+        foreach (byte how in new byte[] { 0, 2 })
+        {
+            string way = how == 0 ? "killed" : "jailed";
+            var r = ForFallen();
+            Pass(r, 24 * 3);
+            Check(r.W.WarCount == 0 && r.G.WarFlags.Count == 0 && !r.K.EnlistmentOffers(r.G).Any(o => o.Nation is "N1" or "N2"),
+                $"{way}: while the leader is free there is no war, and neither nation takes anyone in, though both hold a town");
+            r.G.Set("L2", how);
+            Pass(r, 25);
+            Check(r.W.WarCount == 1 && r.G.WarFlags.Count == 1 && r.C.News.Count(n => n.Text == "The big one is gone.") == 1 && BreaksOut(r) == 0,
+                $"{way}: the war starts within a day, with its own news once ({r.W.WarCount} wars, {r.G.WarFlags.Count} flags)");
+            Check(r.K.EnlistmentOffers(r.G).Any(o => o.Nation == "N1"), $"{way}: the nation can be served from that day");
+            var kept = ForFallen();
+            var notes = PoliticsSystem.ReadAll(Saved(r), kept.C, kept.W, kept.K);
+            Check(notes.Count == 0 && kept.W.WarCount == 1, $"{way}: a save keeps it started ({string.Join("; ", notes)})");
+            r.G.Set("L2", 1);
+            Pass(r, 25);
+            Check(r.W.WarCount == 1 && r.C.News.Count(n => n.Text == "The big one is gone.") == 1, $"{way}: the leader's return ends nothing and tells nothing again");
+        }
+    }
+
     static void WaitingChecks()
     {
         // 21. (KUO Standalone, Task 5.3) A war that waits (when_held): until both nations hold a town it is not shown, fought or joined.
@@ -1543,6 +1584,7 @@ static class WarRulesCheck
         StrengthChecks();
         FieldBattleChecks();
         WaitingChecks();
+        FallenChecks();
 
         Console.WriteLine($"{(failures == 0 ? "PASS" : "FAIL")}      war: {passes} checks passed, {failures} failed");
         return failures == 0 ? 0 : 1;

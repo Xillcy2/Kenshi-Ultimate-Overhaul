@@ -61,6 +61,7 @@ static class Program
             "warbanners" => WarBannerRun.Run(args.Skip(1).ToArray()),
             "naked" => NakedRun.Run(args.Skip(1).ToArray()),
             "settle" => SettleRun.Run(args.Skip(1).ToArray()),
+            "swamp" => JailRun.Swamp(args.Skip(1).ToArray()),
             "comeback" => ComebackRun.Run(args.Skip(1).ToArray()),
             "longgame" => LongGameRules.Run(),
             "comebackrules" => ComebackRules.Run(),

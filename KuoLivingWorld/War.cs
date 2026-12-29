@@ -159,7 +159,7 @@ sealed class Assault
 /// </summary>
 sealed partial class Warfare
 {
-    internal const int SaveVersion = 12;
+    internal const int SaveVersion = 13;
     readonly Facts facts;
     readonly Chronicle chronicle;
     readonly Func<Options> options;
@@ -219,7 +219,7 @@ sealed partial class Warfare
         this.facts = facts;
         this.chronicle = chronicle;
         this.options = options;
-        hasWaiting = facts.File.Wars.Any(w => w.WhenHeld);
+        hasWaiting = facts.File.Wars.Any(w => w.Waiting);
     }
 
     // ---------------------------------------------------------------- (KUO Standalone, Task 5.3) wars that wait until both nations hold a town
@@ -228,15 +228,17 @@ sealed partial class Warfare
     bool HasWaiting => hasWaiting;
 
     /// <summary>A waiting war that has not broken out: it is not shown, fought or joined, and its war flags are never touched.</summary>
-    internal bool Waits(int war) => war >= 0 && war < facts.File.Wars.Count && facts.File.Wars[war].WhenHeld && !brokenOut.Contains(war);
+    internal bool Waits(int war) => war >= 0 && war < facts.File.Wars.Count && facts.File.Wars[war].Waiting && !brokenOut.Contains(war);
 
     /// <summary>No fighting in this war now: it waits, or there is a truce. (Every "is this war being fought?" asks this; the truce's own rules ask
     /// <see cref="truceUntil"/>.)</summary>
     internal bool Resting(int war) => truceUntil.ContainsKey(war) || Waits(war);
 
     /// <summary>Whether a nation has appeared: one whose wars all still wait is not offered, joined or shown (the Career page, the recruiters, the
-    /// alliances). A nation with no war has.</summary>
-    internal bool Risen(string nation) => !HasWaiting || WarsOf(nation).ToList() is not { Count: > 0 } wars || wars.Any(x => !Waits(x.Index));
+    /// alliances). A nation with no war has.
+    /// (3.24.0) The wars of the player's own power do not count: My Faction lists one, at rest, with every nation, so every nation had risen at once.</summary>
+    internal bool Risen(string nation) =>
+        !HasWaiting || WarsOf(nation).Where(x => !IsPlayerWar(x.War)).ToList() is not { Count: > 0 } wars || wars.Any(x => !Waits(x.Index));
 
     /// <summary>The nations that have not risen (for the Career page's list of nations, drawn off the tick).</summary>
     internal IReadOnlyList<string> Unrisen() => HasWaiting ? [.. facts.File.Nations.Select(n => n.Key).Where(k => !Risen(k))] : [];
@@ -251,10 +253,13 @@ sealed partial class Warfare
         for (int i = 0; i < facts.File.Wars.Count; i++)
         {
             var w = facts.File.Wars[i];
-            if (!Waits(i) || !HoldsTown(g, w.A) || !HoldsTown(g, w.B)) continue;
+            if (!Waits(i)) continue;
+            // (3.24.0) a war for a fallen leader needs the leader gone and a town of each side, as the others: no one marches from nowhere
+            if (w.WhenFallen is { Length: > 0 } leader && g.Unique(leader).State == 1) continue;
+            if (!HoldsTown(g, w.A) || !HoldsTown(g, w.B)) continue;
             brokenOut.Add(i);
             SetWar(g, w, true);
-            chronicle.Tell(NewsKind.War, $"War breaks out between {NationName(w.A)} and {NationName(w.B)}.");
+            chronicle.Tell(NewsKind.War, w.News is { Length: > 0 } news ? news : $"War breaks out between {NationName(w.A)} and {NationName(w.B)}.");
         }
     }
 
@@ -1500,8 +1505,11 @@ sealed partial class Warfare
         bool comeback = ComebackSaved;
         bool added = facts.File.Wars.Any(x => x.Added);     // (3.20.0) version 11: version 10, its wars numbered with the ones 3.20.0 added
         bool friends = FriendsSaved;                         // (3.23.0) version 12: a request to stand with a friend was made; it has every block before it
+        // (3.24.0) version 13: version 12, its wars numbered with the ones 3.24.0 added
+        bool later = facts.File.Wars.Any(x => x.Later);
+        if (later) friends = true;
         if (added || friends) comeback = true;
-        w.Write(friends ? SaveVersion : added ? 11 : comeback ? 10 : reports.Count > 0 ? 9 : FieldOrdersSaved ? 8 : 6);
+        w.Write(later ? SaveVersion : friends ? 12 : added ? 11 : comeback ? 10 : reports.Count > 0 ? 9 : FieldOrdersSaved ? 8 : 6);
         w.Write(declared);
         w.Write(won);
         w.Write(lost);
@@ -1588,7 +1596,7 @@ sealed partial class Warfare
         for (int n = r.ReadInt32(); n > 0; n--)
         {
             int i = r.ReadInt32();
-            if (i >= 0 && i < facts.File.Wars.Count && facts.File.Wars[i].WhenHeld) brokenOut.Add(i);
+            if (i >= 0 && i < facts.File.Wars.Count && facts.File.Wars[i].Waiting) brokenOut.Add(i);
         }
         return null;
     }
@@ -1598,7 +1606,7 @@ sealed partial class Warfare
     internal string? Read(BinaryReader r)
     {
         int v = r.ReadInt32();
-        bool before = v < 11;
+        bool before = v < 11, beforeLater = v < 13;
         if (v is < 1 or > SaveVersion) return $"saved wars version {v} is not {SaveVersion}: the wars start afresh";
         declared = r.ReadBoolean();
         won = r.ReadInt32();
@@ -1661,7 +1669,8 @@ sealed partial class Warfare
             foreach (var order in musters) RememberOrder(order.Nation, order.Town);
             if (sortie is { } mission) RememberOrder(mission.Nation, mission.Town);
         }
-        if (before) MoveOldWars();               // (3.20.0)
+        if (before) MoveOldWars(x => x.Added);          // (3.20.0) in this order: the first are numbered before the second
+        if (beforeLater) MoveOldWars(x => x.Later);     // (3.24.0)
         if (ReadBrokenOut(r) is { } waiting) return waiting;      // (Task 5.3) after every versioned part
         // The engine does not save a campaign's phase timer: an assault at the walls lays its siege again from the load.
         foreach (var a in assaults) { a.AtTarget = -1; a.LastLook = -1; }

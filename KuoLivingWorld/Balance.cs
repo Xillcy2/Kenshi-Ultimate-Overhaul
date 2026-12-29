@@ -186,9 +186,9 @@ sealed partial class Warfare
 
     /// <summary>The saved wars are named by their place in the facts' list, and the wars 3.20.0 added stand before those of the player's own power: a
     /// save made before it has every later index moved on.</summary>
-    void MoveOldWars()
+    void MoveOldWars(Func<WarFact, bool> isNew)
     {
-        int added = facts.File.Wars.Count(w => w.Added), first = facts.File.Wars.FindIndex(w => w.Added);
+        int added = facts.File.Wars.Count(isNew), first = facts.File.Wars.FindIndex(w => isNew(w));
         if (added == 0) return;
         int To(int i) => i >= first ? i + added : i;
         string Key(string k) => k.IndexOf('|') is > 0 and var at && int.TryParse(k[..at], out int i) ? $"{To(i)}{k[at..]}" : k;

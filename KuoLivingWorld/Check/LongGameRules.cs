@@ -153,6 +153,19 @@ static class LongGameRules
         twice.W.Read(new BinaryReader(new MemoryStream(again)));
         Check(BitConverter.ToInt32(again, 0) == 11 && twice.W.TruceUntilForCheck(2) == 60 && Bytes(twice.W).SequenceEqual(again), "saved again (version 11) and read: not moved twice, the same bytes");
         Check(BitConverter.ToInt32(Bytes(old.W), 0) < 11, "facts without new wars write the versions they did");
+
+        // (3.24.0) the wars that version added: 3.23.0's saves (version 11 here) and older ones both land on the right wars
+        FactsFile Newest(FactsFile f) => New(f) with { Wars = [.. New(f).Wars.Take(2), new WarFact { A = "N2", B = "N1", Chance = 0, Later = true }, New(f).Wars[2]] };
+        foreach (var (what, bytes) in new[] { ("before 3.20.0", Bytes(old.W)), ("of 3.20.0 to 3.23.0", again) })
+        {
+            var last = Make(Newest);
+            string? said = last.W.Read(new BinaryReader(new MemoryStream(bytes)));
+            Check(said is null && last.W.TruceUntilForCheck(0) == 50 && last.W.TruceUntilForCheck(2) == 0 && last.W.TruceUntilForCheck(3) == 60, $"a save {what}: its truces stay with their own wars ({said ?? "read"})");
+            byte[] third = Bytes(last.W);
+            var reread = Make(Newest);
+            reread.W.Read(new BinaryReader(new MemoryStream(third)));
+            Check(BitConverter.ToInt32(third, 0) == 13 && reread.W.TruceUntilForCheck(3) == 60 && Bytes(reread.W).SequenceEqual(third), $"a save {what}, saved again (version 13) and read: not moved twice");
+        }
         Console.WriteLine($"long game: {passes} passed, {failures} failed");
         return failures == 0 ? 0 : 1;
     }

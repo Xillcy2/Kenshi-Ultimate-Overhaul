@@ -654,6 +654,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
             }
             ServiceStates.Step(world, Career.Served);
             Custody.Step(world, facts);         // (3.22.0) a captured leader reaches his cell though the player leaves
+            if (world.SystemOf<PopulationSystem>() is { } people) TownFolk.Step(world, people, population, facts, War);      // (3.24.0) neighbours of the swamp war side with their town
             Chronicle.Step(game);
             if (importNews is { } told && Chronicle.Started)
             {

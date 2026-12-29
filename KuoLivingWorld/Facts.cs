@@ -305,6 +305,15 @@ sealed record WarFact
     public bool WhenHeld { get; init; }
     /// <summary>(3.20.0) A war this version added: saves made before it number the later wars without it.</summary>
     public bool Added { get; init; }
+    /// <summary>(3.24.0) <c>when_fallen</c>: the war waits until this leader is dead or jailed, then breaks out once; <see cref="News"/> is what the
+    /// chronicle says that day.</summary>
+    public string? WhenFallen { get; init; }
+    public string? News { get; init; }
+    /// <summary>(3.24.0) A war that version added, after every war of the design: saves made before it number the wars after it without it.</summary>
+    public bool Later { get; init; }
+    /// <summary>The war waits for something (<see cref="WhenHeld"/>, <see cref="WhenFallen"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Waiting => WhenHeld || WhenFallen is { Length: > 0 };
 }
 
 /// <summary>A conquest row of a town table: <see cref="Record"/> holds while <see cref="Marker"/> is dead (and no earlier marker of the town is).</summary>
