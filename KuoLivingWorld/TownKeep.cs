@@ -15,6 +15,9 @@ namespace KuoLivingWorld;
 /// <item><b>Cannibal tribes and each other's towns</b> ("you have to behead each faction"). In the tables a tribe that lost its lord loses its towns to
 /// the next tribe whose lord lives. By the player's choice the other tribes' lords count as gone for such a town, so it goes straight to
 /// whoever the tables name once no tribe is left.</item>
+/// <item><b>Friends wait</b> (3.25.0, "Stumble Inn switched hands from the HNO to Flotsam Ninja's while I was sieging Stack with the HNO"). In the tables
+/// a town whose leaders are gone passes to a friend of its people. While its nation still holds another town, a friend of its cause does not
+/// move in: the town stays as it is until someone storms it, or its nation has no other town left.</item>
 /// </list>
 /// Asked at the engine's one choice (<c>TownOverrides.Choose</c>) and by the chronicle's own copy of it (<see cref="WorldGame.SiteNext"/>), so both agree.
 /// </summary>
@@ -49,7 +52,8 @@ static class TownKeep
         {
             if (KuoLivingWorldMod.Facts is not { } facts || Db is not { } db) return;
             string? engine = __result?.Id;
-            string? want = Decide(facts, db, site.Record.Id, site.Replacement?.Id, engine, states, PoliticsSystem.Current?.Game.Engine?.Uniques, Options.Snapshot);
+            string? want = Decide(facts, db, site.Record.Id, site.Replacement?.Id, engine, states, PoliticsSystem.Current?.Game.Engine?.Uniques, Options.Snapshot,
+                PoliticsSystem.Current is { } ps ? n => ps.Game.HoldsNow(facts, n, site.Record.Id) : null);
             if (want == engine) return;
             __result = want is null ? null : db.Find(want) is { Type: FcsRecordType.Town } r ? TownData.From(r) : __result;
         }
@@ -61,7 +65,8 @@ static class TownKeep
 
     /// <summary>The version the town takes, null for none other than the one in place. <paramref name="engine"/>: the engine's own answer, given back
     /// unless one of the two rules speaks.</summary>
-    internal static string? Decide(Facts facts, GameDatabase db, string placed, string? inPlace, string? engine, IWorldStates states, UniqueCharacters? uniques, Options o)
+    internal static string? Decide(Facts facts, GameDatabase db, string placed, string? inPlace, string? engine, IWorldStates states, UniqueCharacters? uniques, Options o,
+        Func<string, bool>? holdsAnother = null)
     {
         if (!facts.TownsByRecord.TryGetValue(placed, out var town) || !facts.Holdings.TryGetValue(placed, out var ours)) return engine;
         bool foreignNow = inPlace is not null && !ours.ContainsKey(inPlace), foreignNext = engine is not null && !ours.ContainsKey(engine);
@@ -83,6 +88,11 @@ static class TownKeep
             // two villages have a second lord of their own (Flesh Wizard, Sinew Lord): while he lives his people stay, and no other tribe moves in
             if (engine is not null && ours[engine].Faction is { } taker && taker != tribe && Lords.ContainsKey(taker)) return null;
         }
+
+        if (o.FriendsWait && engine is not null && !foreignNow && !foreignNext && holdsAnother is not null
+            && facts.NationOf(facts.HoldingOf(town, inPlace ?? placed).Faction)?.Key is { } now && facts.NationOf(ours[engine].Faction)?.Key is { } next2 && now != next2
+            && ours[engine].Condition != "ruined" && facts.HoldingOf(town, inPlace ?? placed).Condition != "ruined"
+            && facts.File.CommonCauses.Any(c => c.Nations.Contains(now) && c.Nations.Contains(next2)) && !Taken() && holdsAnother(now)) return null;
         return engine;
     }
 

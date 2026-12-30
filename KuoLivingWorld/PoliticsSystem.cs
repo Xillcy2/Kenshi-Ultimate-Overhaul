@@ -97,7 +97,18 @@ sealed class WorldGame(PopulationData data) : IWar
             if (list.Count > weight && list.All(w => IWorldStates.Passes(states, data.Db, w.Id, w.V0))) (best, weight) = (record.StringId, list.Count);
         }
         // (3.15.0) as the engine's own choice is corrected (TownKeep)
-        return KuoLivingWorldMod.Facts is { } facts ? TownKeep.Decide(facts, data.Db, s.Record.Id, s.Replacement?.Id, best, states, W.Uniques, Options.Snapshot) : best;
+        return KuoLivingWorldMod.Facts is { } facts ? TownKeep.Decide(facts, data.Db, s.Record.Id, s.Replacement?.Id, best, states, W.Uniques, Options.Snapshot,
+            n => HoldsNow(facts, n, s.Record.Id)) : best;
+    }
+
+    /// <summary>(3.25.0) Whether a nation's people live in another town than this one, by the versions in place (not the ones to come: this is asked while
+    /// those are worked out).</summary>
+    internal bool HoldsNow(Facts facts, string nation, string butTown)
+    {
+        for (int i = 0; i < data.Sites.Count; i++)
+            if (SiteRecord(i) != butTown && facts.TownsByRecord.TryGetValue(SiteRecord(i), out var t) && facts.HoldingOf(t, SiteCurrent(i)) is { Condition: not "ruined" } h
+                && facts.NationOf(h.Faction)?.Key == nation) return true;
+        return false;
     }
 
     List<RecordLink> Gates(GameRecord record)
@@ -745,6 +756,7 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
         Options.Take();
         DrifterPeace.Mend(population.Relations, population.Factions);      // (3.15.0) before the import's early way out: every load
         if (world.Start.Kind != WorldStartKind.Import) return;
+        JailAgain(world);
         if (!Options.Snapshot.CareerOn || !Options.Snapshot.CareerImport)
         {
             KuoLivingWorldMod.Context?.Log("import: the career starts afresh (setting)");
@@ -774,6 +786,35 @@ sealed class PoliticsSystem : ITickSystem, IStateHashed, IModSaveData, IWorldRea
         KuoLivingWorldMod.Context?.Log(note);
         if (importNews is null && warning is not null) importNews = [warning];
         if (importNews is [var first, ..]) world.Post(first);
+    }
+
+    /// <summary>(3.25.0, "the Dust Bandits, Hill Marauders and Black Dragon Ninja's retake their towers when I import the game") The engine's import keeps
+    /// the unique people who are dead and forgets the ones in a jail: they come back free, and the tables give them their towers again. The chronicle of
+    /// the imported save knows who was jailed, so they are prisoners here too. The setting "Jailed leaders stay jailed when you import".</summary>
+    void JailAgain(World world)
+    {
+        if (!Options.Snapshot.JailedImport) return;
+        try
+        {
+            if (SidecarEntry(world.Start.SaveFolder, KuoLivingWorldMod.Context?.Id, out _) is not { } entry) return;
+            var c = new Chronicle(facts, siteRecords, () => Options.Snapshot);
+            var (w, k) = Wire(facts, c, () => Options.Snapshot);
+            ReadAll(new MemoryStream(entry, writable: false), c, w, k);
+            var again = Jailed(c.Leaders, id => world.Uniques.Find(id) is { } e ? (byte)e.State : null, world.Uniques.All.Any(u => u.Value.State == UniqueState.Dead));
+            foreach (var (id, player) in again) world.Uniques.Captured(id, player);
+            if (again.Count > 0) KuoLivingWorldMod.Context?.Log($"import: {again.Count} leaders jailed in the imported save are prisoners here too: "
+                + string.Join(", ", again.Select(l => facts.File.Leaders.FirstOrDefault(f => f.Id == l.Id)?.Name ?? l.Id)));
+        }
+        catch (Exception e) { KuoLivingWorldMod.Context?.LogError($"import: the jailed leaders could not be read ({e.GetType().Name}: {e.Message}): they are free again"); }
+    }
+
+    /// <summary>The leaders to jail again. <paramref name="now"/>: a leader's state in the new world, null when the import brought nothing of them (whoever
+    /// came with the player's own people is left alone). <paramref name="deadKept"/>: the new world knows a dead unique; when the imported save had a dead
+    /// leader and it does not, the player imported without the dead, to start with everyone alive, and nobody is jailed.</summary>
+    internal static List<(string Id, bool Player)> Jailed(IReadOnlyDictionary<string, (byte State, bool Player)> saved, Func<string, byte?> now, bool deadKept)
+    {
+        if (!deadKept && saved.Values.Any(l => l.State == 0)) return [];
+        return [.. saved.Where(l => l.Value.State == 2 && now(l.Key) is null).Select(l => (l.Key, l.Value.Player))];
     }
 
     /// <summary>

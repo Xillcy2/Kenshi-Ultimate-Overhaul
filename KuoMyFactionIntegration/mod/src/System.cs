@@ -56,7 +56,22 @@ internal sealed class MyFactionSystem : ITickSystem, IPausedCommandHandler, IWor
     bool conquestWarned;
     public void Ready(World world, bool fromSave) {
         restore = true; Conquest.ResetSession();
+        if (world.Start.Kind == WorldStartKind.Import) try { Imported(world); } catch (Exception e) { Injector.LogErr("KuoMyFaction: your power could not be read from the imported save: " + e.Message); }
         try { Conquest.HoldSieges(world); } catch (Exception e) { Injector.LogErr("KuoMyFaction: could not hold the besieged towns again: " + e.Message); }   // (KUO 3.7.0)
+    }
+    /// <summary>(KUO 3.25.0) The game's import hands no mod its data: a power founded in the imported save was gone in the new world, though the towns it
+    /// had taken stayed taken. It is read from that save's own file, as KUO reads the career (its setting "Keep your career when you import" counts for
+    /// both). A siege under way is not brought: its army is not there.</summary>
+    void Imported(World world) {
+        if (!(bool)Bridge.Get(Bridge.Static(Bridge.Klw.GetType("KuoLivingWorld.Options"), "Snapshot"), "CareerImport") || string.IsNullOrEmpty(world.Start.SaveFolder)) return;
+        var path = Path.Combine(world.Start.SaveFolder, "meitou-mods", ctx.Id + ".dat");
+        if (!File.Exists(path)) return;
+        var read = Bridge.PoliticsSystem.GetMethod("ReadSidecar", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        var entries = (Dictionary<string, byte[]>)read.Invoke(null, new object[] { File.ReadAllBytes(path) });
+        if (!entries.TryGetValue("KuoMyFaction", out var entry)) return;
+        using var ms = new MemoryStream(entry); Read(ms);
+        Faction.Conquests.Sieges.Clear();
+        if (Faction.Committed.Founded) Injector.Log($"KuoMyFaction: '{Faction.Committed.DisplayName}' came with the imported save.");
     }
     public void Write(Stream s) { var b = Faction.WriteSave(Faction.Committed, Faction.Conquests, Realm.State); s.Write(b, 0, b.Length); }
     public void Read(Stream s) {

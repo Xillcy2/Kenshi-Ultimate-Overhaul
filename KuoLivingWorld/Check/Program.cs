@@ -36,6 +36,7 @@ static class Program
             "datacheck" => DataCheckRun.Run(),
             "fates" => FateCheckRun.Run(),
             "import" => ImportRules.Run(),
+            "feedback" => FeedbackRun.Run(args.Skip(1).ToArray()),
             "career" => ImportRules.Show(args.Skip(1).ToArray()),
             "bounties" => BountyRun.Run(args.Skip(1).ToArray()),
             "beaten" => BeatenRun.Run(args.Skip(1).ToArray()),

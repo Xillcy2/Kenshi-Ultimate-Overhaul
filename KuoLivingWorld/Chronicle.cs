@@ -262,7 +262,8 @@ sealed class Chronicle
             since[s] = day;
             string news = TownNews(town, h);
             if (before.Length > 0 && was.Faction is { Length: > 0 } oldFaction && oldFaction != h.Faction && was.Condition != "ruined")
-                news += $" Previously held by {facts.FactionName(oldFaction)}.";
+                news += $" Previously held by {facts.FactionName(oldFaction)}." + (facts.ConquestsOfTown.GetValueOrDefault(town.Town, []).Any(c => c.Record == next) || h.Condition is "ruined" or "restored" or "resettled" ? ""
+                    : " No one stormed it: with its leaders dead or jailed, others moved in.");
             Report(new(day, (int)(hour % 24), NewsKind.Town, news, s));
         }
     }
@@ -454,6 +455,9 @@ sealed class Chronicle
         w.Write(news.Count);
         foreach (var n in news) { w.Write(n.Day); w.Write(n.Hour); w.Write((byte)n.Kind); w.Write(n.Text); w.Write(n.Site >= 0 ? SiteKey(n.Site) : ""); }
     }
+
+    /// <summary>(3.25.0) Every leader's last known state (0 dead, 1 alive, 2 in a jail) and whether it was the player's doing.</summary>
+    internal IReadOnlyDictionary<string, (byte State, bool Player)> Leaders => leaders;
 
     /// <summary>A saved chronicle. An unknown version starts afresh (logged) rather than reading garbage; sites match by their key (SiteOfKey).</summary>
     internal string? Read(Stream stream)

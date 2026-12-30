@@ -81,6 +81,24 @@ static class LongGameRules
         var unknown = Make(Surge);
         Check(Near(unknown.W.Manpower(unknown.G, "N1", unknown.O), before), "a person the game does not know lets no one loose");
 
+        // (3.25.0) spoils: a town full of captives arms whoever takes it, once each time its own people lose it
+        FactsFile Spoil(FactsFile f) => f with { Spoils = [new SpoilsFact { Town = "E", Men = 40, News = "The cages stand open. {0} arm them.", Slavers = ["N3"], SlaverNews = "New masters." }] };
+        var sp = Make(Spoil);
+        Days(sp, 1);
+        double none = sp.W.RecruitsOf("N1", sp.O);
+        sp.W.SetTownConqueror(sp.G, "E", "N1");
+        Check(none == 0 && Near(sp.W.RecruitsOf("N1", sp.O), 40) && Told(sp, "The cages stand open.") == 1, $"a town with captives: 40 recruits for whoever takes it, told once ({sp.W.RecruitsOf("N1", sp.O):0.#})");
+        sp.W.SetTownConqueror(sp.G, "E", "N1");
+        Check(Near(sp.W.RecruitsOf("N1", sp.O), 40), "  not again while they hold it");
+        sp.W.SetTownConqueror(sp.G, "E", null);
+        sp.W.SetTownConqueror(sp.G, "E", "N1");
+        Check(sp.W.RecruitsOf("N1", sp.O) > 79, "  again once its own people had it back");
+        sp.O.RebirthFalls = false;
+        sp.W.SetTownConqueror(sp.G, "E", null);
+        double held = sp.W.RecruitsOf("N1", sp.O);
+        sp.W.SetTownConqueror(sp.G, "E", "N1");
+        Check(Near(sp.W.RecruitsOf("N1", sp.O), held), "  none with \"Rebirth can be conquered\" off");
+
         // the Guild
         FactsFile Guild(FactsFile f) => f with { Defence = new() { ["T"] = 3, ["E"] = 6 }, Backer = new BackerFact { Faction = "TG", Leader = "LONG", Share = 0.15, Discount = 0.25 } };
         var gu = Make(Guild, g => g.Set("LONG", 1));

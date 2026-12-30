@@ -170,6 +170,16 @@ public sealed class KuoLivingWorldMod : IMod
         try { beaten = HomelessRaids.Install(c.Harmony); }
         catch (Exception e) { beaten = $"off ({e.GetType().Name}: {e.Message})"; }
         if (beaten != "on") c.LogError($"raids of beaten nations {beaten}: a nation without a town may still raid you");
+        // (3.25.0) a people that thinks well of the player sends no raid (FriendlyRaids.cs); fogmen talk and join for meat (Fogmen.cs)
+        string friends;
+        try { friends = FriendlyRaids.Install(c.Harmony); }
+        catch (Exception e) { friends = $"off ({e.GetType().Name}: {e.Message})"; }
+        if (friends != "on") c.LogError($"raids of friends {friends}: the Mist Ghouls may raid you whatever they think of you");
+        if (f.Edition is null)
+        {
+            try { Fogmen.Register(c); }
+            catch (Exception e) { c.LogError($"fogmen: {e.GetType().Name} {e.Message} (they answer as in UWE)"); }
+        }
         // (3.14.0) UWE's grind, by the player's choice (UweEase.cs)
         string grind;
         try { grind = UweEase.Install(c.Harmony, c.Data, Options.Live); }

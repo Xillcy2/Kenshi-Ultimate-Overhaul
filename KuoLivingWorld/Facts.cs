@@ -51,6 +51,8 @@ sealed record FactsFile
     public LongGameFacts? Balance { get; init; }
     public List<FrontFact> Fronts { get; init; } = [];
     public List<SurgeFact> Surges { get; init; } = [];
+    /// <summary>(3.25.0) What a town gives whoever storms it.</summary>
+    public List<SpoilsFact> Spoils { get; init; } = [];
     public BackerFact? Backer { get; init; }
     public Dictionary<string, string> MergedMakers { get; init; } = [];
     // (3.10.0, a Discord request: musters before an assault and ambushes the player lays; still format 5: optional, absent = off) the normal KUO's
@@ -586,6 +588,17 @@ sealed record DeedFact
     public List<string> Factions { get; init; } = [];
     /// <summary>Factions whose towns are prisons of <see cref="From"/> too (Rebirth, the Holy Nation's slave camp, is its own faction).</summary>
     public List<string> Prisons { get; init; } = [];
+}
+
+/// <summary>(3.25.0) A town full of captives (Rebirth): <see cref="Men"/> recruits for the nation that takes it from its own people, with the news; a
+/// nation of <see cref="Slavers"/> puts them in its army as slaves (<see cref="SlaverNews"/>). {0} is the nation.</summary>
+sealed record SpoilsFact
+{
+    public string Town { get; init; } = "";
+    public double Men { get; init; }
+    public string News { get; init; } = "";
+    public List<string> Slavers { get; init; } = [];
+    public string SlaverNews { get; init; } = "";
 }
 
 /// <summary>(format 5) A nation's main town with a reinforced row: <see cref="Record"/> (the town as placed, with <see cref="Squads"/> more

@@ -112,8 +112,12 @@ sealed class Options
     public bool FavourEarnedHere { get => FavourEarned; set => FavourEarned = value; }
 
     // (3.5.0, a player report: "Importing resets career progress for me. Faction I'm serving is deselected and merits go back to 0.")
-    [Setting("Keep your career when you import", Hint = "Importing a save into a new world brings your career with it: the nation you serve, your merit and ranks, and the towns you govern that their nation still holds. Off: the career starts afresh, like the wars.")]
+    [Setting("Keep your career when you import", Hint = "Importing a save into a new world brings your career with it: the nation you serve, your merit and ranks, the towns you govern that their nation still holds, and the power you founded (Chronicle > My Faction). Off: the career starts afresh, like the wars.")]
     public bool CareerImport { get; set; } = true;
+
+    // (3.25.0, a player report: "the Dust Bandits, Hill Marauders and Black Dragon Ninja's retake their towers when I import the game")
+    [Setting("Jailed leaders stay jailed when you import", Hint = "The game's import remembers dead leaders and forgets jailed ones, so a leader you jailed is free again in the imported world and takes the old towers and towns back. On: whoever sat in a jail in the save you import is a prisoner in the new world too. Only when you import with Import Dead NPCs on.")]
+    public bool JailedImport { get; set; } = true;
 
     [Setting("Call assaults", Hint = "From the rank of Sergeant you may call an assault of the nation you serve on an enemy town (Career > Full). If you are there, the fight decides it.")]
     public bool CallAssaults { get; set; } = true;
@@ -190,6 +194,15 @@ sealed class Options
     [Setting("Beaten nations stop raiding you", Hint = "A nation that holds no town sends no more raids on your towns, neither to free a leader you hold nor for revenge. It raids again if it wins a town back. Off: the game's own rule, where even an empty ruin that still bears its name is enough to march from.")]
     public bool BeatenNationsStop { get; set; } = true;
 
+    // (3.25.0, a player report: "Mist Ghouls will attack your settlement even when you're at 30 opinion with them")
+    [Setting("Friends do not raid you", Hint = "A people whose relation to you is 20 or more sends no hostile raid on your towns (the Mist Ghouls raid even their friends otherwise). Off: the game's own rule, which looks only at how rich your town is.")]
+    public bool FriendsDontRaid { get; set; } = true;
+
+    // (3.25.0, the same report: "making recruitment of fogmen tied to a consumable resource rather than being a random % chance")
+    [Setting("Fogmen join for meat", Hint = "A fogman listens to a fogman, to someone wearing Ornamental Bones and to an ally of the Fogmen, and joins for raw or foul raw meat you carry: 2 for a worker, 4 for a soldier or a heavy worker, 8 for a prince or a heavy, 15 for a praetorian. Off: UWE's rule, where about one fogman in a hundred ever answers.",
+        VisibleWhen = nameof(UweShown))]
+    public bool FogmenMeat { get; set; } = true;
+
     // (3.2.0, a player report: "when I hand over bounties at the HNO, they get loose immediately")
     [Setting("Captives stay down at the hand-over", Hint = "A captive you hand to a guard (a bounty, an arrest or a slave) is knocked out as you hand them over, as when you put an enemy down, so the guard can take them from you. Off: the game's own rule, where a guard can't take someone who woke up on your shoulder, so you are left carrying them.")]
     public bool CaptivesHeld { get; set; } = true;
@@ -204,6 +217,16 @@ sealed class Options
     // (3.15.0, a player report: "i killed the meat lord on the spot and captured it, yet it turned into cannibals remnant's town")
     [Setting("Taken towns stay taken", Hint = "A town you or a nation has taken keeps its new owner when another mod (such as Reactive World) has a version of its own for that town. A town already lost that way comes back when its area next loads. Off: the other mod may turn it.")]
     public bool TakenStays { get; set; } = true;
+
+    // (3.25.0, a player report: "Stumble Inn switched hands from the HNO to Flotsam Ninja's while I was sieging Stack with the HNO")
+    [Setting("Friends wait for a town to fall", Hint = "When a nation's leaders of a town die or are jailed, a friend of its cause (the Flotsam Ninjas for the Holy Nation Outlaws, and the other way round) does not move into the town while the nation still holds another one. Off: the friend takes it at once, without a fight.",
+        VisibleWhen = nameof(CommonCauseShown))]
+    public bool FriendsWait { get; set; } = true;
+
+    // (3.25.0, a player report: "make Rebirth a conquerable city. The faction that takes it should receive a boost in strength from recruiting the Slaves")
+    [Setting("Rebirth can be conquered", Hint = "The nations at war with the Holy Nation may storm Rebirth, and whoever takes it gains the slaves held there as recruits. Off: no nation marches on Rebirth (one that already holds it keeps it).",
+        VisibleWhen = nameof(UweShown))]
+    public bool RebirthFalls { get; set; } = true;
 
     // (3.15.0, a player report: "the cannibal towns don't revert until you get ALL their bounties, have to behead each faction")
     [Setting("Cannibal tribes take over each other's towns", Hint = "When a cannibal tribe loses its lord, the next tribe whose lord still lives moves into its towns, so the north is free only once every lord is gone. Off: a tribe's towns are free as soon as its own lord is gone (a village with a second lord of its own, once both are).",
@@ -255,6 +278,11 @@ sealed class Options
     [Setting("Loot sells as in the base game", Hint = "Looted and stolen goods bring half their price and looted gear a quarter, as in the base game. Off: the overhaul's 40% and 15%, which is already more than UWE pays. Restart the game to apply.",
         SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
     public bool BaseLoot { get; set; }
+
+    // (3.25.0, a player report: "not sure the shitty metal wallhouses in this town are meant to cost 67,500 cats")
+    [Setting("House prices, percent of UWE's", Hint = "What a building in a town costs to buy. UWE asks about twice the base game's price in most towns, so 50 is close to the base game. Restart the game to apply.",
+        Min = 10, Max = 200, Step = 10, SubGroup = "UWE's grind", VisibleWhen = nameof(UweShown))]
+    public int HousePrices { get; set; } = 100;
 
     [Setting("Pay and tribute", Hint = "Times the overhaul's pay, purses and tribute (and your own power's tribute).", Min = 0f, Max = 4f, Step = 0.25f)]
     public float PayMultiplier { get; set; } = 1f;

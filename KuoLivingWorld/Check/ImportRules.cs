@@ -201,6 +201,18 @@ static class ImportRules
         Check(m.K.Served == "" && m.K.Merit.GetValueOrDefault("N2") == 45 && m.G.Rank.GetValueOrDefault("F2") == 1,
             $"a player who left the service keeps the merit and the rank reached, and serves no nation ({string.Join(" | ", lines)})");
 
+        // 10. (3.25.0) the leaders who sat in a jail: prisoners again, unless they came with the player's people or the player left the dead behind
+        var saved = new Dictionary<string, (byte, bool)> { ["DEAD"] = (0, true), ["JAILED"] = (2, true), ["TAKEN"] = (2, false), ["MINE"] = (2, true), ["FREE"] = (1, false) };
+        byte? Now(string id) => id switch { "DEAD" => 0, "MINE" => 1, _ => null };
+        var again = PoliticsSystem.Jailed(saved, Now, deadKept: true).OrderBy(l => l.Id).ToList();
+        Check(again.SequenceEqual([("JAILED", true), ("TAKEN", false)]), $"jailed leaders are prisoners again, with whose doing it was ({string.Join(", ", again)})");
+        Check(PoliticsSystem.Jailed(saved, _ => null, deadKept: false).Count == 0, "  not when the import left the dead leaders behind (everyone starts afresh)");
+        saved.Remove("DEAD");
+        Check(PoliticsSystem.Jailed(saved, _ => null, deadKept: false).Count == 3, "  a save with no dead leader still brings its prisoners");
+        var jail = Make();
+        jail.C.Step(jail.G);
+        Check(jail.C.Leaders.Count > 0, $"  the chronicle knows its leaders ({jail.C.Leaders.Count})");
+
         Console.WriteLine($"{(failures == 0 ? "PASS" : "FAIL")}      import: {passes} checks passed, {failures} failed");
         return failures == 0 ? 0 : 1;
     }

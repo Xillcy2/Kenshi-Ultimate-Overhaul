@@ -683,6 +683,7 @@ sealed partial class Warfare
             if (chronicle.Town(s) is not { } town || HolderNation(g, s) != enemy || !CanTarget(nation, enemy, town)) continue;
             if (Sheltered(enemy, town.Town, o)) continue;     // (3.20.0) a small power early in a game
             if (Shielded(town.Town)) continue;          // (3.18.0) its people have just come back to it
+            if (NotStormed(town.Town, o)) continue;     // (3.25.0) Rebirth, by the setting
             string? faction = null;
             bool retake = false;
             if (OwnNation(town.Town) == nation)
@@ -1310,9 +1311,20 @@ sealed partial class Warfare
         return Math.Clamp((int)Math.Round(army * m), army, (int)Math.Round(Math.Max(Math.Max(1, S.ArmyMin), S.ArmyMax) * facts.GarrisonScale * m));
     }
 
+    /// <summary>(3.25.0) A town with spoils (Rebirth) nobody storms while "Rebirth can be conquered" is off.</summary>
+    bool NotStormed(string town, Options o) => !o.RebirthFalls && facts.File.Spoils.Any(s => s.Town == town);
+
     /// <summary>The town changes hands: the winner's marker dies, the others live; a town won back by its own nation gets every marker's life back.</summary>
     internal void SetTownConqueror(IWar g, string town, string? nation)
     {
+        // (3.25.0) the captives of a town like Rebirth, once each time its own people lose it
+        if (nation is not null && facts.File.Spoils.FirstOrDefault(s => s.Town == town) is { Men: > 0 } spoils && options().RebirthFalls
+            && OwnNation(town) != nation && ConquestsOf(town) is { Count: > 0 } all && all.Any(c => c.Nation == nation) && all.All(c => g.Unique(c.Marker).State != 0))
+        {
+            recruits[nation] = recruits.GetValueOrDefault(nation) + spoils.Men;
+            string news = spoils.Slavers.Contains(nation) && spoils.SlaverNews.Length > 0 ? spoils.SlaverNews : spoils.News;
+            if (news.Length > 0) chronicle.Tell(NewsKind.War, string.Format(System.Globalization.CultureInfo.InvariantCulture, news, NationName(nation)), chronicle.SiteOf(town));
+        }
         foreach (var c in ConquestsOf(town))
         {
             bool dead = c.Nation == nation;

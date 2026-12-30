@@ -40,7 +40,7 @@ internal static partial class Targets {
         new("18022-Newwworld.mod", "Mongrel", "9010322-KuoMyFaction.mod", "9010325-KuoMyFaction.mod", 0, 5, true),
         new("18024-Newwworld.mod", "Till", "9010326-KuoMyFaction.mod", "9010329-KuoMyFaction.mod", 2, 11, true),
         new("18919-Newwworld.mod", "The Hub", "9010330-KuoMyFaction.mod", "9010333-KuoMyFaction.mod", 1, 48, true),
-        new("18921-Newwworld.mod", "Rebirth", "9010334-KuoMyFaction.mod", "9010337-KuoMyFaction.mod", 0, 12, true),
+        new("18921-Newwworld.mod", "Rebirth", "9010334-KuoMyFaction.mod", "9010337-KuoMyFaction.mod", 4, 12, true),
         new("18923-Newwworld.mod", "Okran's Ambit", "9010345-KuoMyFaction.mod", "9010348-KuoMyFaction.mod", 3, 11, true),
         new("18925-Newwworld.mod", "Stack", "9010349-KuoMyFaction.mod", "9010352-KuoMyFaction.mod", 2, 6, true),
         new("18948-Newwworld.mod", "Talus", "9010353-KuoMyFaction.mod", "9010356-KuoMyFaction.mod", 2, 7, true),

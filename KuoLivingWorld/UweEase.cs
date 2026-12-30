@@ -1,5 +1,6 @@
 using HarmonyLib;
 using Meitou.Data;
+using Meitou.Data.Fcs;
 using Meitou.Data.Gameplay;
 using Meitou.Data.Gameplay.Construction;
 using Meitou.Data.Gameplay.Economy;
@@ -60,7 +61,7 @@ static class UweEase
         ["1533874-rebirth.mod"] = (80, 25, 55, 22),
         ["1535107-Mist Ghouls.mod"] = (75, 20, 40, 10),
         ["16855-gamedata.base"] = (70, 25, 40, 10),
-        ["16860-gamedata.base"] = (55, 10, 40, 10),
+        ["16860-gamedata.base"] = (55, 20, 40, 10),
         ["18000-gamedata.base"] = (60, 15, 40, 10),
         ["18007-rebirth.mod"] = (55, 10, 40, 10),
         ["18011-rebirth.mod"] = (55, 10, 40, 10),
@@ -254,6 +255,7 @@ static class UweEase
     internal static string Install(Harmony harmony, GameDatabase db, Options o)
     {
         (SmithBenches, BaseCopper, BaseLocks, BaseLoot, Books) = (false, false, false, false, BooksUwe);
+        Houses(db, 100);
         if (db.Find(Marker) is null) return "none (no UWE)";
         uweCopper = Math.Abs((db.Find(CopperMine)?.GetFloat("production mult") ?? 0) - UweCopperRate) < 0.01f;
         var on = new List<string>();
@@ -284,7 +286,32 @@ static class UweEase
             BaseLoot = true;
             on.Add("looted and stolen goods sell as in the base game");
         }
+        if (o.HousePrices is > 0 and not 100)
+        {
+            int n = Houses(db, o.HousePrices);
+            on.Add($"houses at {o.HousePrices}% of UWE's price ({n} peoples)");
+        }
         return on.Count > 0 ? string.Join("; ", on) : "all as UWE";
+    }
+
+    const string HouseMult = "building cost mult";
+    static readonly Dictionary<GameRecord, float> houses = [];
+
+    /// <summary>(3.25.0) The house prices. The game works the price out in two places, the label on the house and the sale (which refuses a price that is
+    /// not its own), and both read this one number of the owner's faction, so it is the number itself that changes. 100 puts every one back.</summary>
+    static int Houses(GameDatabase db, int percent)
+    {
+        var floats = AccessTools.Field(typeof(GameRecord), "_floats") ?? throw new MissingFieldException(nameof(GameRecord), "_floats");
+        foreach (var (r, was) in houses) ((Dictionary<string, float>)floats.GetValue(r)!)[HouseMult] = was;
+        houses.Clear();
+        if (percent == 100) return 0;
+        foreach (var f in db.OfType(FcsRecordType.Faction))
+        {
+            if (floats.GetValue(f) is not Dictionary<string, float> d || !d.TryGetValue(HouseMult, out float was)) continue;
+            houses[f] = was;
+            d[HouseMult] = was * percent / 100f;
+        }
+        return houses.Count;
     }
 
     static void Hook(Harmony harmony, Type type, string method, string postfix) =>
