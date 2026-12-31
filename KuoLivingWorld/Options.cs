@@ -203,6 +203,11 @@ sealed class Options
         VisibleWhen = nameof(UweShown))]
     public bool FogmenMeat { get; set; } = true;
 
+    // (3.26.0, a suggestion: "some kind of Corpse Disposal machine that turns corpses into a Bone crafting material") Butchery.cs
+    [Setting("Bones and meat from a body, percent", Min = 0, Max = 300, Step = 25, Hint = "What the Butcher's Block gives for a dead person: at 100, two bones (for the Bone Armour Bench) and four pieces of foul raw meat (food for cannibals, hivers and fogmen, and a fogman's price). Animals and Skeletons give nothing. 0: the block only clears bodies away.",
+        VisibleWhen = nameof(UweShown))]
+    public int BodyYield { get; set; } = 100;
+
     // (3.2.0, a player report: "when I hand over bounties at the HNO, they get loose immediately")
     [Setting("Captives stay down at the hand-over", Hint = "A captive you hand to a guard (a bounty, an arrest or a slave) is knocked out as you hand them over, as when you put an enemy down, so the guard can take them from you. Off: the game's own rule, where a guard can't take someone who woke up on your shoulder, so you are left carrying them.")]
     public bool CaptivesHeld { get; set; } = true;

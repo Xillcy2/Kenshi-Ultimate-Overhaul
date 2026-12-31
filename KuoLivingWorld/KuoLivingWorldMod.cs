@@ -179,6 +179,11 @@ public sealed class KuoLivingWorldMod : IMod
         {
             try { Fogmen.Register(c); }
             catch (Exception e) { c.LogError($"fogmen: {e.GetType().Name} {e.Message} (they answer as in UWE)"); }
+            // (3.26.0) the Butcher's Block gives bones and meat for a body (Butchery.cs)
+            string block;
+            try { block = Butchery.Install(c.Harmony, c.Data); }
+            catch (Exception e) { block = $"off ({e.GetType().Name}: {e.Message})"; }
+            if (block != "on") c.LogError($"the Butcher's Block {block}: it only clears bodies away");
         }
         // (3.14.0) UWE's grind, by the player's choice (UweEase.cs)
         string grind;

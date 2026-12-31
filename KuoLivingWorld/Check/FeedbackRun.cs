@@ -1,3 +1,4 @@
+using Meitou.Data.Gameplay.Ai;
 using System.Numerics;
 using System.Reflection;
 using System.Text.Json;
@@ -15,6 +16,8 @@ using Meitou.Simulation.Dialogue;
 using Meitou.Simulation.Factions;
 using Meitou.Simulation.Items;
 using Meitou.Simulation.Population;
+using Meitou.Simulation.Construction;
+using Meitou.Simulation.Production;
 
 namespace KuoLivingWorldCheck;
 
@@ -68,6 +71,7 @@ static class FeedbackRun
         string ctxId = JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(kuo)!, "meitou.json"))).RootElement.GetProperty("id").GetString()!;
         bool main = setup.Db.Find("5030388-Universal Wasteland Expansion.mod") is not null;
 
+        if (args.Contains("--block")) { Block(w, setup, pop, rel, Set); return fails == 0 ? 0 : 1; }
         if (main)
         {
             // ---- "Stumble Inn switched hands from the HNO to Flotsam Ninja's while I was sieging Stack with the HNO"
@@ -172,6 +176,7 @@ static class FeedbackRun
 
             // ---- "Every fogman shows a dialogue box but will only yield 'has nothing to say'"
             Fog(w, setup, pop, rel, Set);
+            Block(w, setup, pop, rel, Set);
 
             // ---- "make this Armory Ruins building in Rusted Ridge purchasable", the start's peoples, the merchant's armour
             Line(setup.Db.Find("2758191-Minor Factions Expansion.mod")!.GetBool("sell home"), "the Armory Ruins of Rusted Ridge are for sale");
@@ -201,6 +206,65 @@ static class FeedbackRun
         Console.WriteLine($"{(fails == 0 ? "PASS" : "FAIL")}      feedback: {passes} checks passed, {fails} failed");
         return fails == 0 ? 0 : 1;
     }
+
+    /// <summary>(3.26.0) The Butcher's Block and the bench: the real job of corpse disposal, from the body on the ground to the goods in the bag.</summary>
+    static void Block(World w, Determinism.Setup setup, PopulationSystem pop, FactionRelations rel, Action<string, object> set)
+    {
+        if (setup.Db.Find(Butchery.Block) is null) return;
+        var build = w.Systems.OfType<ConstructionSystem>().Single();
+        var production = w.Systems.OfType<ProductionSystem>().Single();
+        CharacterCold? Cold(CharacterId id) => w.Characters.TryResolveNext(id, out int slot) ? w.Characters.Cold(slot) : null;
+        int Has(CharacterId id, string rec) => Cold(id)?.Inventory?.Searched(false).Where(i => i.Record == rec).Sum(i => i.Quantity) ?? 0;
+        int Lying(string rec) => w.GroundItems.All.Where(i => i.Item.Record == rec).Sum(i => i.Item.Quantity);
+        int n = 0;
+        (bool Gone, int Bones, int Meat, int BonesDown, int MeatDown) Feed(string body, int percent, bool full, string? other = null)
+        {
+            var at = new Vector2(-140000, -150000 + 900 * n++);
+            var man = pop.SpawnSandbox(w, "510-gamedata.base", at, player: true, faction: null);
+            var dead = pop.SpawnSandbox(w, body, at + new Vector2(25, 0), player: false, faction: rel.IndexOf("51707-rebirth.mod"));
+            for (int i = 0; i < 5; i++) w.RunTick();
+            set("BodyYield", percent);
+            for (int i = 0; full && i < 200 && Cold(man)!.Inventory!.Add(new ItemInstance { Record = "50567-rebirth.mod", Quantity = 1 }); i++) { }
+            int had = Has(man, Butchery.Meat), bones0 = Lying(Butchery.Bones), meat0 = Lying(Butchery.Meat);
+            w.Commands.Enqueue(new DebugKill([dead]) { Tick = w.Tick });
+            for (int i = 0; i < 5; i++) w.RunTick();
+            w.Characters.TryResolveNext(man, out int slot);
+            var p = w.Characters.Next[slot].Position;
+            var site = build.PlaceSites(w, [new PlannedBuilding(other ?? Butchery.Block, p + new Vector3(0, 0, 18), Quaternion.Identity)], complete: true)[0];
+            if (site is null) { Console.WriteLine("          the block could not be placed"); return default; }
+            for (int i = 0; i < 5; i++) w.RunTick();
+            w.Commands.Enqueue(new AddJob([man], TaskType.DeadGuysGoInThePot, site.Id) { Tick = w.Tick });
+            bool told = false;
+            for (int i = 0; i < 900 && Cold(dead) is not null; i++)
+            {
+                w.RunTick();
+                // the job picks the body up; nobody walks in this bare world, so the block stands within reach
+                if (!told && i > 200 && !Cold(man)!.Carrying.IsNone) { told = true; w.Commands.Enqueue(new DisposeCorpseOrder([man], site.Id) { Tick = w.Tick }); }
+                if (Environment.GetEnvironmentVariable("KUO_TRACE") is not null && i % 300 == 0 && w.Characters.TryResolveNext(man, out int m) && w.Characters.TryResolveNext(dead, out int x))
+                    Console.WriteLine($"          {i}: at {w.Characters.Next[m].Position}, body {w.Characters.Next[x].Position}, block {site.Position} done {site.Complete} owner {site.Owner}, carries {!Cold(man)!.Carrying.IsNone}, alive {Cold(dead)!.Medical is not { Dead: true }}, me {Cold(man)!.Faction} goal {w.Characters.Next[m].Task}; machine {w.Machines.Find(site.Id)?.Data.Function}");
+            }
+            for (int i = 0; i < 3; i++) w.RunTick();
+            return (Cold(dead) is null, Has(man, Butchery.Bones), Has(man, Butchery.Meat) - had, Lying(Butchery.Bones) - bones0, Lying(Butchery.Meat) - meat0);
+        }
+        const string person = "510-gamedata.base";
+        string robot = setup.Db.OfType(FcsRecordType.Character).First(c => !c.GetBool("unique") && c.GetReferences("race") is [var r, ..] && setup.Db.Find(r.TargetStringId)?.GetBool("is robot") == true).StringId;
+        var z = Feed(person, 100, false, "3962-gamedata.base"); Line(z is (true, 0, 0, 0, 0), $"the base game's Corpse Furnace, to compare: {z}");
+        var a = Feed(person, 100, false); Line(a is (true, 2, 4, 0, 0), $"the Butcher's Block, one body: {a}");
+        var b = Feed(person, 200, false); Line(b.Gone && b.Bones + b.BonesDown == 4 && b.Meat + b.MeatDown == 8, $"  at 200 percent: {b}");
+        var c = Feed(person, 0, false); Line(c is (true, 0, 0, 0, 0), $"  at 0 it only clears the body away: {c}");
+        var d = Feed(person, 100, true); Line(d.Gone && d.Meat == 0 && d.MeatDown == 4 && d.Bones + d.BonesDown == 2, $"  with full pockets it lies on the ground: {d}");
+        var e = Feed(robot, 100, false); Line(e is (true, 0, 0, 0, 0), $"  a Skeleton gives nothing: {e}");
+        var data = production.Data(Bench);
+        var made = data?.Craft?.Options.Select(o => data.Craft.Recipe(setup.Db, setup.Data.Items.Constants, o, data.Inputs)).ToList() ?? [];
+        Line(made.Count == 3 && data!.PowerOutput == 0 && made.All(m => m.Inputs.Any(i => i.Item == Butchery.Bones && i.PerItem > 0)),
+            $"the Bone Armour Bench, power {data?.PowerOutput}: {string.Join("; ", made.Select(m => $"{m.Name} from {string.Join(" + ", m.Inputs.Select(i => $"{i.PerItem:0.0} {setup.Db.Find(i.Item)?.Name}"))} in {m.Hours:0.0} h"))}");
+        foreach (string start in new[] { "5030384-Universal Wasteland Expansion.mod", "5030212-Universal Wasteland Expansion.mod" })
+        {
+            var known = setup.Db.Find(start)!.GetReferences("research").SelectMany(r => setup.Db.Find(r.TargetStringId)?.GetReferences("enable buildings") ?? []).Select(r => r.TargetStringId).ToHashSet();
+            Line(known.Contains(Butchery.Block) && known.Contains(Bench), $"  {setup.Db.Find(start)!.Name} knows both buildings from the start");
+        }
+    }
+    const string Bench = "588065436-Kenshi Ultimate Overhaul.mod";
 
     static void Fog(World w, Determinism.Setup setup, PopulationSystem pop, FactionRelations rel, Action<string, object> set)
     {
